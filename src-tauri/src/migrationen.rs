@@ -44,6 +44,10 @@ pub const MIGRATIONEN: &[Migration] = &[
         name: "0007_prompts",
         sql: include_str!("../migrations/0007_prompts.sql"),
     },
+    Migration {
+        name: "0008_bilder",
+        sql: include_str!("../migrations/0008_bilder.sql"),
+    },
 ];
 
 /// Trennmarke von drizzle-kit zwischen den Anweisungen einer Migration.

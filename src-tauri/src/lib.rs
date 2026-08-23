@@ -59,6 +59,7 @@ pub fn run() {
             dateien::anhang_lesen,
             dateien::bildschirmfoto_aufnehmen,
             dateien::export_schreiben,
+            dateien::bild_exportieren,
             schluesselbund::keychain_set,
             schluesselbund::keychain_get,
             schluesselbund::keychain_vorhanden,

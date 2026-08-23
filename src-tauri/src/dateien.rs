@@ -124,6 +124,19 @@ pub fn export_schreiben(pfad: String, inhalt: String) -> Result<(), String> {
     fs::write(ziel, inhalt).map_err(|e| format!("Export nicht speicherbar: {e}"))
 }
 
+/// Schreibt ein Galerie-Bild (Base64) an einen vom Nutzer gewählten Pfad.
+#[tauri::command]
+pub fn bild_exportieren(pfad: String, daten_base64: String) -> Result<(), String> {
+    let ziel = std::path::Path::new(&pfad);
+    if !ziel.is_absolute() {
+        return Err("Ungültiger Zielpfad.".to_string());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(daten_base64)
+        .map_err(|_| "Bilddaten nicht lesbar.".to_string())?;
+    fs::write(ziel, bytes).map_err(|e| format!("Bild nicht speicherbar: {e}"))
+}
+
 fn zufalls_id() -> String {
     // Ohne Zusatz-Crate: Zeit + Adresse einer frischen Allokation reichen für Dateinamen
     let zeit = std::time::SystemTime::now()

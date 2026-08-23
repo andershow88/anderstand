@@ -147,3 +147,21 @@ export const prompts = sqliteTable(
 );
 
 export type PromptRow = typeof prompts.$inferSelect;
+
+/** Bildstudio-Galerie (3.2): erzeugte/bearbeitete Bilder; Datei liegt unter files/, hier Metadaten. */
+export const bilder = sqliteTable(
+  "bilder",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    prompt: text("prompt").notNull(),
+    provider: text("provider").notNull(),
+    modell: text("modell").notNull(),
+    pfad: text("pfad").notNull(),
+    /** generiert | bearbeitet */
+    art: text("art").notNull().default("generiert"),
+    erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("idx_bilder_erstellt").on(t.erstelltAm)],
+);
+
+export type BildRow = typeof bilder.$inferSelect;

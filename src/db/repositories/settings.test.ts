@@ -35,6 +35,7 @@ describe("Migrationen (node:sqlite)", () => {
       "0005_suggestions",
       "0006_suggestions-seed",
       "0007_prompts",
+      "0008_bilder",
     ]);
   });
 });

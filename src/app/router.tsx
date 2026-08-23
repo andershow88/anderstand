@@ -8,9 +8,11 @@ import {
 import { AppShell } from "./app-shell";
 import { MODULE } from "@/core/shell/module";
 import { ChatScreen } from "@/screens/chat-screen";
+import { BildstudioScreen } from "@/screens/bildstudio-screen";
 import { DokumenteScreen } from "@/screens/dokumente-screen";
 import { EinstellungenScreen } from "@/screens/einstellungen-screen";
 import { UrlScreen } from "@/screens/url-screen";
+import { WitzScreen } from "@/screens/witz-screen";
 import { ModulPlatzhalter } from "@/screens/modul-platzhalter";
 import { StartScreen } from "@/screens/start-screen";
 
@@ -34,6 +36,8 @@ const SCREENS: Partial<Record<(typeof MODULE)[number]["id"], () => ReactNode>> =
   einstellungen: () => <EinstellungenScreen />,
   dokumente: () => <DokumenteScreen />,
   url: () => <UrlScreen />,
+  bildstudio: () => <BildstudioScreen />,
+  witz: () => <WitzScreen />,
 };
 
 const modulRouten = MODULE.filter((m) => m.id !== "start" && m.id !== "chat").map((m) =>
