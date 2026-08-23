@@ -7,7 +7,9 @@
 mod browser;
 mod dateien;
 mod db;
+mod extern_werkzeuge;
 mod migrationen;
+mod ocr;
 mod schluesselbund;
 mod url_laden;
 mod verbindungstest;
@@ -62,11 +64,20 @@ pub fn run() {
             dateien::anhang_loeschen,
             dateien::bildschirmfoto_aufnehmen,
             dateien::export_schreiben,
+            dateien::werkzeug_exportieren,
             dateien::bild_exportieren,
             schluesselbund::keychain_set,
             schluesselbund::keychain_get,
             schluesselbund::keychain_vorhanden,
             schluesselbund::keychain_delete,
+            ocr::ocr_erkennen,
+            extern_werkzeuge::externe_werkzeuge_status,
+            extern_werkzeuge::pdf_verschluesseln,
+            extern_werkzeuge::pdf_entschluesseln,
+            extern_werkzeuge::pdf_komprimieren,
+            extern_werkzeuge::office_zu_pdf,
+            extern_werkzeuge::pdf_zu_office,
+            extern_werkzeuge::pdf_zu_pdfa,
             verbindungstest::provider_testen,
             url_laden::url_laden,
             browser::url_im_browser_oeffnen

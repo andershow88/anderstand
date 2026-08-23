@@ -127,12 +127,26 @@ pub fn anhang_loeschen(app: tauri::AppHandle, pfad: String) -> Result<(), String
     }
 }
 
-/// Export-Ziele absichern: absolut UND mit erwarteter Endung – der Command ist aus
-/// der WebView aufrufbar und soll keine beliebigen Dateien überschreiben können.
+/// Export-Ziele absichern: absolut, erwartete Endung UND keine Systempfade –
+/// der Command ist aus der WebView aufrufbar und darf z. B. nie unter
+/// ~/Library (LaunchAgents!) oder /System schreiben.
 fn pruefe_exportziel(pfad: &str, endungen: &[&str]) -> Result<(), String> {
     let ziel = std::path::Path::new(pfad);
     if !ziel.is_absolute() {
         return Err("Ungültiger Zielpfad.".to_string());
+    }
+    if pfad.contains("/../") {
+        return Err("Ungültiger Zielpfad.".to_string());
+    }
+    let gesperrt = ["/System/", "/usr/", "/bin/", "/sbin/", "/etc/", "/Library/"];
+    if gesperrt.iter().any(|g| pfad.starts_with(g)) {
+        return Err("In Systemordner darf nicht exportiert werden.".to_string());
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let library = std::path::Path::new(&home).join("Library");
+        if ziel.starts_with(&library) {
+            return Err("In den Library-Ordner darf nicht exportiert werden.".to_string());
+        }
     }
     let endung = ziel
         .extension()
@@ -154,6 +168,19 @@ pub fn export_schreiben(pfad: String, inhalt: String) -> Result<(), String> {
     fs::write(&pfad, inhalt).map_err(|e| format!("Export nicht speicherbar: {e}"))
 }
 
+/// Schreibt ein Werkzeug-Ergebnis (PDF, Bild, Text …) an einen per Dialog gewählten Pfad.
+#[tauri::command]
+pub fn werkzeug_exportieren(pfad: String, daten_base64: String) -> Result<(), String> {
+    pruefe_exportziel(
+        &pfad,
+        &[
+            "pdf", "png", "jpg", "jpeg", "webp", "txt", "md", "csv", "json", "docx", "xlsx", "zip",
+        ],
+    )?;
+    let bytes = base64_dekodieren(&daten_base64)?;
+    fs::write(&pfad, bytes).map_err(|e| format!("Datei nicht speicherbar: {e}"))
+}
+
 /// Schreibt ein Galerie-Bild (Base64) an einen vom Nutzer gewählten Pfad.
 #[tauri::command]
 pub fn bild_exportieren(pfad: String, daten_base64: String) -> Result<(), String> {
@@ -164,7 +191,18 @@ pub fn bild_exportieren(pfad: String, daten_base64: String) -> Result<(), String
     fs::write(&pfad, bytes).map_err(|e| format!("Bild nicht speicherbar: {e}"))
 }
 
-fn zufalls_id() -> String {
+/// Base64-Brücke für Commands, die Bytes über die JSON-IPC austauschen.
+pub(crate) fn base64_dekodieren(daten: &str) -> Result<Vec<u8>, String> {
+    base64::engine::general_purpose::STANDARD
+        .decode(daten)
+        .map_err(|_| "Daten nicht lesbar (Base64).".to_string())
+}
+
+pub(crate) fn base64_kodieren(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+pub(crate) fn zufalls_id() -> String {
     // Ohne Zusatz-Crate: Zeit + Adresse einer frischen Allokation reichen für Dateinamen
     let zeit = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -212,6 +250,19 @@ mod tests {
         assert!(pruefe_exportziel("relativ.json", &["json", "csv"]).is_err());
         assert!(pruefe_exportziel("/tmp/boese.sh", &["json", "csv"]).is_err());
         assert!(pruefe_exportziel("/tmp/ohne-endung", &["json", "csv"]).is_err());
+    }
+
+    #[test]
+    fn exportziele_meiden_systemordner_und_library() {
+        assert!(pruefe_exportziel("/System/tmp/a.json", &["json"]).is_err());
+        assert!(pruefe_exportziel("/etc/a.json", &["json"]).is_err());
+        assert!(pruefe_exportziel("/Library/LaunchAgents/a.json", &["json"]).is_err());
+        assert!(pruefe_exportziel("/tmp/../etc/a.json", &["json"]).is_err());
+        let home = std::env::var("HOME").unwrap();
+        assert!(
+            pruefe_exportziel(&format!("{home}/Library/LaunchAgents/a.json"), &["json"]).is_err()
+        );
+        assert!(pruefe_exportziel(&format!("{home}/Downloads/a.json"), &["json"]).is_ok());
     }
 
     #[test]
