@@ -26,7 +26,22 @@ describe("Migrationen (node:sqlite)", () => {
 
   it("werden in Journal-Reihenfolge angewandt", () => {
     const frisch = new DatabaseSync(":memory:");
-    expect(migrationenAnwenden(frisch)).toEqual(["0000_settings", "0001_request-log"]);
+    expect(migrationenAnwenden(frisch)).toEqual([
+      "0000_settings",
+      "0001_request-log",
+      "0002_chat",
+      "0003_chat-fts",
+      "0004_models",
+      "0005_suggestions",
+      "0006_suggestions-seed",
+      "0007_prompts",
+      "0008_bilder",
+      "0009_wissensbasis",
+      "0010_chunks-unique",
+      "0011_voice",
+      "0012_voice-seed",
+      "0013_mail",
+    ]);
   });
 });
 

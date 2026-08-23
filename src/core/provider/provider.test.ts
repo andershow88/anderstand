@@ -15,8 +15,13 @@ describe("Anbieter-Register", () => {
     ]);
   });
 
-  it("hat in 0.5 nur für OpenAI einen Verbindungstest", () => {
-    expect(PROVIDER.filter((p) => p.testbar).map((p) => p.id)).toEqual(["openai"]);
+  it("hat für alle Chat-Anbieter einen Verbindungstest (1.4)", () => {
+    expect(PROVIDER.filter((p) => p.testbar).map((p) => p.id)).toEqual([
+      "openai",
+      "azure-openai",
+      "gemini",
+      "xai",
+    ]);
   });
 
   it("hat überall deutschen Zweck und Platzhalter", () => {

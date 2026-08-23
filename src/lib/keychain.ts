@@ -25,7 +25,14 @@ export async function keyLoeschen(provider: ProviderId): Promise<void> {
   await invoke("keychain_delete", { provider });
 }
 
-export async function verbindungTesten(provider: ProviderId): Promise<TestErgebnis> {
+export async function verbindungTesten(
+  provider: ProviderId,
+  azure?: { endpoint: string | null; apiVersion: string },
+): Promise<TestErgebnis> {
   if (!isTauri()) throw new Error("Der Verbindungstest ist nur in der App verfügbar.");
-  return invoke<TestErgebnis>("provider_testen", { provider });
+  return invoke<TestErgebnis>("provider_testen", {
+    provider,
+    endpoint: azure?.endpoint ?? null,
+    apiVersion: azure?.apiVersion ?? null,
+  });
 }

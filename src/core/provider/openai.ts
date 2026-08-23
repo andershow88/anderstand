@@ -17,6 +17,16 @@ export const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 export type KeyQuelle = () => Promise<string | null>;
 
+/** Abweichungen OpenAI-kompatibler Anbieter (xAI: nur URL; Azure: api-key-Header + Deployment-URL). */
+export interface KompatibelOptionen {
+  id?: ProviderId;
+  anbieterName?: string;
+  /** Auth-Header aus dem Key (Standard: Authorization Bearer). */
+  headerFuerKey?: (key: string) => Record<string, string>;
+  /** Dynamische URL je Modell (Azure: Deployment im Pfad); hat Vorrang vor `url`. */
+  urlFuerModell?: (modell: string) => Promise<string>;
+}
+
 interface StreamChunk {
   choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[];
   usage?: {
@@ -36,23 +46,37 @@ function verbrauchAus(usage: NonNullable<StreamChunk["usage"]>): TokenVerbrauch 
 }
 
 /** Deutsche Meldung für einen HTTP-Fehlerstatus – ohne Body-Text (kann Key-Fragmente enthalten). */
-export function fehlerMeldung(status: number): string {
-  if (status === 401 || status === 403) return "Der OpenAI-Key ist ungültig oder gesperrt.";
+/** Kanonischer Abbruch (Vertrag in chat.ts): Signal-Abbrüche immer als AbortError werfen,
+ *  denn plugin-http liefert beim Abbruch rohe Strings statt DOMExceptions. */
+export function abbruchFehler(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException("Abgebrochen", "AbortError");
+}
+
+export function fehlerMeldung(status: number, anbieter = "OpenAI"): string {
+  if (status === 401 || status === 403) return `Der ${anbieter}-Key ist ungültig oder gesperrt.`;
   if (status === 404) return "Das gewählte Modell ist unter diesem Key nicht verfügbar.";
   if (status === 429) return "Rate-Limit erreicht – bitte kurz warten und erneut versuchen.";
-  if (status >= 500) return "OpenAI meldet einen Serverfehler – bitte später erneut versuchen.";
-  return `Unerwartete Antwort von OpenAI (HTTP ${status}).`;
+  if (status >= 500)
+    return `${anbieter} meldet einen Serverfehler – bitte später erneut versuchen.`;
+  return `Unerwartete Antwort von ${anbieter} (HTTP ${status}).`;
 }
 
 export class OpenAiProvider implements KiProvider {
-  readonly id: ProviderId = "openai";
+  readonly id: ProviderId;
+  private readonly anbieterName: string;
 
   constructor(
     private readonly fetchFn: FetchFn,
     private readonly keyQuelle: KeyQuelle,
-    /** Abweichende Basis-URL nur für Tests/Mocks; Produktion nutzt immer die OpenAI-URL. */
+    /** Abweichende Basis-URL (xAI, Tests/Mocks); Standard ist die OpenAI-URL. */
     private readonly url: string = OPENAI_CHAT_URL,
-  ) {}
+    private readonly optionen: KompatibelOptionen = {},
+  ) {
+    this.id = optionen.id ?? "openai";
+    this.anbieterName = optionen.anbieterName ?? "OpenAI";
+  }
 
   async *chat(
     nachrichten: readonly ChatNachricht[],
@@ -61,13 +85,32 @@ export class OpenAiProvider implements KiProvider {
     const key = await this.keyQuelle();
     if (!key) {
       throw new ChatFehler(
-        "Für OpenAI ist kein API-Key hinterlegt (Einstellungen → Anbieter & Keys).",
+        `Für ${this.anbieterName} ist kein API-Key hinterlegt (Einstellungen → Anbieter & Keys).`,
       );
     }
+    const zielUrl = this.optionen.urlFuerModell
+      ? await this.optionen.urlFuerModell(optionen.modell)
+      : this.url;
+    const authHeader = this.optionen.headerFuerKey?.(key.trim()) ?? {
+      Authorization: `Bearer ${key.trim()}`,
+    };
 
     const body: Record<string, unknown> = {
       model: optionen.modell,
-      messages: nachrichten.map((n) => ({ role: n.rolle, content: n.inhalt })),
+      messages: nachrichten.map((n) =>
+        n.bilder && n.bilder.length > 0
+          ? {
+              role: n.rolle,
+              content: [
+                { type: "text", text: n.inhalt },
+                ...n.bilder.map((b) => ({
+                  type: "image_url",
+                  image_url: { url: `data:${b.mime};base64,${b.base64}` },
+                })),
+              ],
+            }
+          : { role: n.rolle, content: n.inhalt },
+      ),
       stream: true,
       stream_options: { include_usage: true },
     };
@@ -80,27 +123,29 @@ export class OpenAiProvider implements KiProvider {
 
     let antwort: Response;
     try {
-      antwort = await this.fetchFn(this.url, {
+      antwort = await this.fetchFn(zielUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${key.trim()}`,
+          ...authHeader,
         },
         body: JSON.stringify(body),
         signal: optionen.signal,
       });
-    } catch (fehler) {
-      if (optionen.signal?.aborted) throw fehler;
-      throw new ChatFehler("OpenAI ist nicht erreichbar – bitte Internetverbindung prüfen.");
+    } catch {
+      if (optionen.signal?.aborted) throw abbruchFehler(optionen.signal);
+      throw new ChatFehler(
+        `${this.anbieterName} ist nicht erreichbar – bitte Internetverbindung prüfen.`,
+      );
     }
 
     if (!antwort.ok) {
       // Body freigeben, sonst hält die Rust-Seite Response + Verbindung bis zum Webview-Ende
       await antwort.body?.cancel().catch(() => {});
-      throw new ChatFehler(fehlerMeldung(antwort.status), antwort.status);
+      throw new ChatFehler(fehlerMeldung(antwort.status, this.anbieterName), antwort.status);
     }
     if (!antwort.body) {
-      throw new ChatFehler("OpenAI hat keinen Antwortstrom geliefert.");
+      throw new ChatFehler(`${this.anbieterName} hat keinen Antwortstrom geliefert.`);
     }
 
     const parser = new SseParser();
@@ -118,11 +163,7 @@ export class OpenAiProvider implements KiProvider {
         } catch (fehler) {
           // Kanonischer Abbruch (Vertrag in chat.ts): Signal-Abbrüche als AbortError,
           // alles andere (Plugin liefert teils nackte Strings) als ChatFehler.
-          if (optionen.signal?.aborted) {
-            throw optionen.signal.reason instanceof Error
-              ? optionen.signal.reason
-              : new DOMException("Abgebrochen", "AbortError");
-          }
+          if (optionen.signal?.aborted) throw abbruchFehler(optionen.signal);
           void fehler;
           throw new ChatFehler(
             "Die Verbindung zu OpenAI wurde unterbrochen – Antwort unvollständig.",
@@ -132,7 +173,7 @@ export class OpenAiProvider implements KiProvider {
         for (const event of events) {
           eventsGesehen = true;
           if (event.event === "error") {
-            throw new ChatFehler("OpenAI hat den Strom mit einem Fehler beendet.");
+            throw new ChatFehler("Der Anbieter hat den Strom mit einem Fehler beendet.");
           }
           if (event.data === "[DONE]") continue;
           let chunk: StreamChunk;
@@ -142,7 +183,7 @@ export class OpenAiProvider implements KiProvider {
             continue; // defekte Zwischenzeile überspringen
           }
           if (chunk.error?.message) {
-            throw new ChatFehler("OpenAI hat den Strom mit einem Fehler beendet.");
+            throw new ChatFehler("Der Anbieter hat den Strom mit einem Fehler beendet.");
           }
           const text = chunk.choices?.[0]?.delta?.content;
           if (text) yield { art: "delta", text };
@@ -152,7 +193,9 @@ export class OpenAiProvider implements KiProvider {
       }
       if (!eventsGesehen) {
         // HTTP 200 ohne ein einziges SSE-Event: kein Stream (z. B. JSON-Fehlerbody)
-        throw new ChatFehler("OpenAI hat keinen Antwortstrom geliefert (unerwartetes Format).");
+        throw new ChatFehler(
+          `${this.anbieterName} hat keinen Antwortstrom geliefert (unerwartetes Format).`,
+        );
       }
       fertigGemeldet = true;
       yield { art: "fertig", verbrauch };

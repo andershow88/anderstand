@@ -1,11 +1,16 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { installAppMenu, type MenuAktionen } from "@/app/menu";
+import { queryClient } from "@/app/query-client";
 import { router } from "@/app/router";
 import { installShortcuts } from "@/app/shortcuts";
+import { wissensbasisStartHygiene } from "@/app/wissensbasis";
 import { useShellStore } from "@/app/shell-store";
 import { ThemeProvider } from "@/app/theme-provider";
 import type { ThemeSpeicher } from "@/app/theme-speicher";
+import { Toaster } from "sonner";
+import { FehlerGrenze } from "@/components/fehler-grenze";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ThemeChoice } from "@/core/theme/theme";
 import { modulNachId } from "@/core/shell/module";
@@ -24,6 +29,10 @@ export default function App({
   useEffect(() => {
     void showMainWindow().catch((error: unknown) => {
       console.warn("Fenster konnte nicht angezeigt werden:", error);
+    });
+    // Start-Hygiene: verwaiste Jobs/Index-Läufe aus früheren Sitzungen aufräumen
+    void wissensbasisStartHygiene().catch((error: unknown) => {
+      console.warn("Job-Aufräumen fehlgeschlagen:", error);
     });
   }, []);
 
@@ -49,10 +58,15 @@ export default function App({
   }, []);
 
   return (
-    <ThemeProvider anfangswahl={anfangsTheme} speicher={themeSpeicher}>
-      <TooltipProvider delayDuration={300}>
-        <RouterProvider router={router} />
-      </TooltipProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider anfangswahl={anfangsTheme} speicher={themeSpeicher}>
+        <TooltipProvider delayDuration={300}>
+          <FehlerGrenze onReset={() => void router.navigate({ to: "/" })}>
+            <RouterProvider router={router} />
+          </FehlerGrenze>
+          <Toaster position="bottom-right" theme="system" />
+        </TooltipProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
   );
 }

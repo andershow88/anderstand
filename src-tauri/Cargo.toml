@@ -1,6 +1,6 @@
 [package]
 name = "anderstand"
-version = "0.1.0"
+version = "1.0.0"
 description = "Anderstand – private macOS-App mit KI-Assistent Bütti"
 authors = ["Anderson Büttenbender"]
 edition = "2021"
@@ -22,6 +22,36 @@ rusqlite = { version = "0.40.2", features = ["bundled"] }
 tauri-plugin-http = "2.5.9"
 keyring-core = "1.0.0"
 apple-native-keyring-store = { version = "1.0.2", features = ["keychain"] }
+base64 = "0.23.1"
+tauri-plugin-dialog = "2.7.2"
+sqlite-vec = "0.1.9"
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "NSData",
+  "NSString",
+  "NSArray",
+  "NSEnumerator",
+  "NSDictionary",
+  "NSError",
+  "NSValue",
+  "NSRange",
+  "NSObject",
+] }
+objc2-vision = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "VNRequest",
+  "VNRequestHandler",
+  "VNObservation",
+  "VNRecognizeTextRequest",
+  "VNTypes",
+  "objc2-core-foundation",
+] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "CFCGTypes",
+] }
+tauri-plugin-notification = "2.3.3"
 
 [lints.rust]
 unsafe_code = "warn"

@@ -10,6 +10,58 @@ use crate::schluesselbund;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 pub const OPENAI_MODELS_URL: &str = "https://api.openai.com/v1/models";
+pub const XAI_MODELS_URL: &str = "https://api.x.ai/v1/models";
+pub const GEMINI_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
+
+/// Azure-Modelle-Endpunkt aus Endpoint + api-version (Merkuly nutzt bewusst /models,
+/// nicht /deployments – letzteres läuft hinter ARM und wirft Timeouts).
+/// Azure-Endpoint aus dem Webview absichern: nur HTTPS, nur Azure-Hosts, keine
+/// Zugangsdaten/Sonderports – der Key geht sonst an beliebige Ziele.
+pub fn pruefe_azure_endpoint(endpoint: &str) -> Result<String, String> {
+    let url = reqwest::Url::parse(endpoint.trim())
+        .map_err(|_| "Der Azure-Endpoint ist keine gültige URL.".to_string())?;
+    if url.scheme() != "https" {
+        return Err("Der Azure-Endpoint muss mit https:// beginnen.".to_string());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Der Azure-Endpoint darf keine Zugangsdaten enthalten.".to_string());
+    }
+    if url.port().is_some() {
+        return Err("Der Azure-Endpoint darf keinen Port enthalten.".to_string());
+    }
+    let host = url.host_str().unwrap_or_default().to_lowercase();
+    // Nur die Azure-KI-Dienste – nicht jeder Kunden-Host unter *.azure.com (cloudapp!)
+    let erlaubt = [
+        ".openai.azure.com",
+        ".cognitiveservices.azure.com",
+        ".services.ai.azure.com",
+        ".openai.azure.us",
+        ".cognitiveservices.azure.us",
+        ".openai.azure.cn",
+        ".cognitiveservices.azure.cn",
+    ];
+    if !erlaubt.iter().any(|suffix| host.ends_with(suffix)) {
+        return Err(
+            "Der Azure-Endpoint muss auf einen Azure-Host zeigen (z. B. https://<ressource>.openai.azure.com/)."
+                .to_string(),
+        );
+    }
+    Ok(url.to_string())
+}
+
+pub fn azure_models_url(endpoint: &str, api_version: &str) -> String {
+    let basis = endpoint.trim().trim_end_matches('/');
+    let roh = format!("{basis}/openai/models");
+    // Nutzereingaben trimmen und die api-version encodieren (Leerzeichen u. Ä.)
+    match reqwest::Url::parse(&roh) {
+        Ok(mut url) => {
+            url.query_pairs_mut()
+                .append_pair("api-version", api_version.trim());
+            url.to_string()
+        }
+        Err(_) => format!("{roh}?api-version={}", api_version.trim()),
+    }
+}
 
 #[derive(Debug, Serialize)]
 pub struct TestErgebnis {
@@ -42,22 +94,34 @@ fn netzfehler_meldung(fehler: &reqwest::Error) -> String {
     }
 }
 
-async fn teste_openai(key: &str) -> Result<TestErgebnis, String> {
+enum Auth<'a> {
+    Bearer(&'a str),
+    Header(&'a str, &'a str),
+}
+
+async fn teste_get(anbieter: &str, url: &str, auth: Auth<'_>) -> Result<TestErgebnis, String> {
     let client = reqwest::Client::builder()
         .timeout(TIMEOUT)
         .build()
         .map_err(|_| "HTTP-Client konnte nicht erstellt werden.".to_string())?;
     let start = Instant::now();
-    let antwort = client
-        .get(OPENAI_MODELS_URL)
-        .bearer_auth(key.trim())
-        .send()
-        .await;
+    let anfrage = client.get(url);
+    let anfrage = match auth {
+        Auth::Bearer(key) => anfrage.bearer_auth(key.trim()),
+        Auth::Header(name, wert) => anfrage.header(name, wert.trim()),
+    };
+    let antwort = anfrage.send().await;
     let dauer_ms = start.elapsed().as_millis() as u64;
     match antwort {
         Ok(res) => {
             let status = res.status().as_u16();
-            let (ok, meldung) = bewerte_status("OpenAI", status);
+            // Gemini meldet ungültige Keys als HTTP 400
+            let bewertet = if anbieter == "Google Gemini" && status == 400 {
+                401
+            } else {
+                status
+            };
+            let (ok, meldung) = bewerte_status(anbieter, bewertet);
             Ok(TestErgebnis {
                 ok,
                 status: Some(status),
@@ -76,14 +140,41 @@ async fn teste_openai(key: &str) -> Result<TestErgebnis, String> {
 
 /// Testet die Verbindung eines Anbieters mit dem hinterlegten Key (0.5: OpenAI).
 #[tauri::command]
-pub async fn provider_testen(provider: String) -> Result<TestErgebnis, String> {
+pub async fn provider_testen(
+    provider: String,
+    endpoint: Option<String>,
+    api_version: Option<String>,
+) -> Result<TestErgebnis, String> {
     let Some(key) = schluesselbund::lesen(&provider)? else {
         return Err("Für diesen Anbieter ist kein Key im Schlüsselbund hinterlegt.".to_string());
     };
     match provider.as_str() {
-        "openai" => teste_openai(&key).await,
+        "openai" => teste_get("OpenAI", OPENAI_MODELS_URL, Auth::Bearer(&key)).await,
+        "xai" => teste_get("xAI", XAI_MODELS_URL, Auth::Bearer(&key)).await,
+        "gemini" => {
+            teste_get(
+                "Google Gemini",
+                GEMINI_MODELS_URL,
+                Auth::Header("x-goog-api-key", &key),
+            )
+            .await
+        }
+        "azure-openai" => {
+            let Some(endpoint) = endpoint.filter(|e| !e.trim().is_empty()) else {
+                return Err(
+                    "Für Azure OpenAI bitte zuerst den Endpoint eintragen (Einstellungen → Anbieter & Keys)."
+                        .to_string(),
+                );
+            };
+            let endpoint = pruefe_azure_endpoint(&endpoint)?;
+            let version = api_version
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| "2024-10-21".to_string());
+            let url = azure_models_url(&endpoint, &version);
+            teste_get("Azure OpenAI", &url, Auth::Header("api-key", &key)).await
+        }
         _ => Err(
-            "Der Verbindungstest für diesen Anbieter folgt mit den Adaptern (Aufgabe 1.4)."
+            "Der Verbindungstest für diesen Anbieter folgt mit den Voice-Funktionen (6.x)."
                 .to_string(),
         ),
     }
@@ -117,5 +208,41 @@ mod tests {
     #[test]
     fn openai_url_ist_der_models_endpunkt() {
         assert_eq!(OPENAI_MODELS_URL, "https://api.openai.com/v1/models");
+        assert_eq!(XAI_MODELS_URL, "https://api.x.ai/v1/models");
+    }
+
+    #[test]
+    fn azure_endpoint_wird_nativ_validiert() {
+        assert!(pruefe_azure_endpoint("https://mein.openai.azure.com/").is_ok());
+        assert!(pruefe_azure_endpoint("https://mein.cognitiveservices.azure.com").is_ok());
+        assert!(pruefe_azure_endpoint("https://foundry.services.ai.azure.com/openai/v1").is_ok());
+        assert!(pruefe_azure_endpoint("http://mein.openai.azure.com/").is_err());
+        assert!(pruefe_azure_endpoint("https://evil.example.org/").is_err());
+        assert!(pruefe_azure_endpoint("https://azure.com.evil.org/").is_err());
+        assert!(pruefe_azure_endpoint("https://evil.westeurope.cloudapp.azure.com/").is_err());
+        assert!(pruefe_azure_endpoint("https://user:pw@mein.openai.azure.com/").is_err());
+        assert!(pruefe_azure_endpoint("https://mein.openai.azure.com:8443/").is_err());
+        assert!(pruefe_azure_endpoint("https://127.0.0.1/").is_err());
+    }
+
+    #[test]
+    fn azure_url_wird_aus_endpoint_und_version_gebaut() {
+        assert_eq!(
+            azure_models_url("https://mein.openai.azure.com/", "2024-10-21"),
+            "https://mein.openai.azure.com/openai/models?api-version=2024-10-21"
+        );
+        assert_eq!(
+            azure_models_url("https://mein.openai.azure.com", "v1"),
+            "https://mein.openai.azure.com/openai/models?api-version=v1"
+        );
+        // Nutzereingaben mit Leerzeichen werden getrimmt bzw. encodiert
+        assert_eq!(
+            azure_models_url(" https://mein.openai.azure.com ", " 2024-10-21 "),
+            "https://mein.openai.azure.com/openai/models?api-version=2024-10-21"
+        );
+        assert_eq!(
+            azure_models_url("https://mein.openai.azure.com", "a b"),
+            "https://mein.openai.azure.com/openai/models?api-version=a+b"
+        );
     }
 }
