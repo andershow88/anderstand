@@ -46,6 +46,25 @@ function AnhangBild({ anhang }: { anhang: AttachmentRow }) {
   );
 }
 
+function LangerText({ inhalt }: { inhalt: string }) {
+  const [offen, setOffen] = useState(false);
+  if (inhalt.length <= 800) return <>{inhalt}</>;
+  return (
+    <>
+      {offen ? inhalt : `${inhalt.slice(0, 400).trimEnd()}…`}
+      <button
+        type="button"
+        className="mt-1 block text-xs underline underline-offset-2 opacity-80"
+        onClick={() => setOffen((o) => !o)}
+      >
+        {offen
+          ? "Weniger anzeigen"
+          : `Ganzen Inhalt anzeigen (${inhalt.length.toLocaleString("de-DE")} Zeichen)`}
+      </button>
+    </>
+  );
+}
+
 function Blase({ nachricht, anhaenge }: { nachricht: MessageRow; anhaenge: AttachmentRow[] }) {
   if (nachricht.rolle === "user") {
     return (
@@ -58,7 +77,7 @@ function Blase({ nachricht, anhaenge }: { nachricht: MessageRow; anhaenge: Attac
           </div>
         )}
         <div className="max-w-[75%] rounded-2xl rounded-br-sm bg-primary px-4 py-2 text-sm whitespace-pre-wrap text-primary-foreground select-text">
-          {nachricht.inhalt}
+          <LangerText inhalt={nachricht.inhalt} />
         </div>
       </div>
     );

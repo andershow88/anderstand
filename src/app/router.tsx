@@ -8,7 +8,9 @@ import {
 import { AppShell } from "./app-shell";
 import { MODULE } from "@/core/shell/module";
 import { ChatScreen } from "@/screens/chat-screen";
+import { DokumenteScreen } from "@/screens/dokumente-screen";
 import { EinstellungenScreen } from "@/screens/einstellungen-screen";
+import { UrlScreen } from "@/screens/url-screen";
 import { ModulPlatzhalter } from "@/screens/modul-platzhalter";
 import { StartScreen } from "@/screens/start-screen";
 
@@ -30,6 +32,8 @@ const chatRoute = createRoute({
 /** Module mit fertigem Screen; alle übrigen zeigen den Platzhalter mit Plan-Aufgabe. */
 const SCREENS: Partial<Record<(typeof MODULE)[number]["id"], () => ReactNode>> = {
   einstellungen: () => <EinstellungenScreen />,
+  dokumente: () => <DokumenteScreen />,
+  url: () => <UrlScreen />,
 };
 
 const modulRouten = MODULE.filter((m) => m.id !== "start" && m.id !== "chat").map((m) =>

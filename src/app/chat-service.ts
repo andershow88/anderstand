@@ -50,8 +50,9 @@ async function aktiverProvider(): Promise<KiProvider> {
 }
 
 /** Adapter je Anbieter (1.4): openai, azure-openai, gemini, xai – mit Anfrage-Protokoll. */
-function providerFuer(providerId: string): KiProvider {
-  return chatProviderMitProtokoll(providerId, "chat");
+function providerFuer(providerId: string, kanal: Kanal): KiProvider {
+  // request_log-Feature folgt dem Kanal (chat, dokument, url, witz, wissensbasis)
+  return chatProviderMitProtokoll(providerId, kanal);
 }
 
 export interface SendeErgebnis {
@@ -69,6 +70,7 @@ export async function sendeNachricht(
   text: string,
   bilder: NeuerBildAnhang[] = [],
   websuche = false,
+  titelOverride?: string,
 ): Promise<SendeErgebnis> {
   const { technischerName: modell, provider: providerId } = await aktivesModell();
   const repo = sessionsRepository();
@@ -77,7 +79,7 @@ export async function sendeNachricht(
   if (!inhalt) throw new Error("Leere Nachricht.");
   if (useChatStore.getState().laufend) throw new Error("Es läuft bereits eine Antwort.");
 
-  const id = sessionId ?? (await repo.erstellen(kanal, inhalt));
+  const id = sessionId ?? (await repo.erstellen(kanal, titelOverride ?? inhalt));
   const userNachrichtId = await repo.nachrichtAnhaengen(id, { rolle: "user", inhalt });
   // Bilder unter files/ ablegen; in der DB nur Metadaten (docs/02 §3)
   for (const bild of bilder) {
@@ -117,7 +119,7 @@ export async function sendeNachricht(
       ? await aktiverProvider()
       : websuche
         ? websucheProviderMitProtokoll()
-        : providerFuer(providerId);
+        : providerFuer(providerId, kanal);
   let antwort = "";
   try {
     for await (const ereignis of provider.chat(nachrichten, {

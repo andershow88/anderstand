@@ -8,6 +8,7 @@ mod dateien;
 mod db;
 mod migrationen;
 mod schluesselbund;
+mod url_laden;
 mod verbindungstest;
 
 use std::sync::Mutex;
@@ -62,7 +63,8 @@ pub fn run() {
             schluesselbund::keychain_get,
             schluesselbund::keychain_vorhanden,
             schluesselbund::keychain_delete,
-            verbindungstest::provider_testen
+            verbindungstest::provider_testen,
+            url_laden::url_laden
         ])
         .run(tauri::generate_context!())
         .expect("Fehler beim Starten von Anderstand");
