@@ -1,6 +1,6 @@
 // Drizzle-Schema (Quelle der Wahrheit für die SQLite-Datenbank, docs/02 §4).
 // Migrationen werden mit `pnpm db:generate` nach src-tauri/migrations erzeugt und beim Start in Rust eingespielt.
-import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 /** Key/Value-Einstellungen (Theme, Standardmodell, Retention, Sidebar-Module, Bütti-Persona …). */
 export const settings = sqliteTable("settings", {
@@ -210,7 +210,8 @@ export const chunks = sqliteTable(
     embedding: text("embedding").notNull(),
     erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("idx_chunks_document").on(t.documentId, t.chunkIndex)],
+  // UNIQUE: ein zweiter, nebenläufiger Index-Lauf scheitert hart statt still zu mischen
+  (t) => [uniqueIndex("idx_chunks_document").on(t.documentId, t.chunkIndex)],
 );
 
 export type ChunkRow = typeof chunks.$inferSelect;

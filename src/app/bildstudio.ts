@@ -8,7 +8,7 @@ import { requestLogRepository } from "./ki";
 import { GeminiBildProvider, OpenAiBildProvider, XaiBildProvider } from "@/core/bilder/adapter";
 import type { BildAnfrage, BildProvider } from "@/core/bilder/typen";
 import { bildPreisUsd } from "@/core/pricing/bildpreise";
-import { anhangSpeichern } from "@/lib/anhaenge";
+import { anhangLoeschen, anhangSpeichern } from "@/lib/anhaenge";
 import { BilderRepository } from "@/db/repositories/bilder";
 import type { ProviderId } from "@/core/provider/provider";
 
@@ -113,7 +113,12 @@ export function useBildAusfuehren() {
 export function useBildLoeschen() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => bilderRepository().loeschen(id),
+    mutationFn: async (id: number) => {
+      // Bilddatei unter files/ mitlöschen – die DB hält nur Metadaten
+      const bild = (await bilderRepository().galerie()).find((b) => b.id === id);
+      if (bild) await anhangLoeschen(bild.pfad).catch(() => {});
+      await bilderRepository().loeschen(id);
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: GALERIE_KEY }),
   });
 }

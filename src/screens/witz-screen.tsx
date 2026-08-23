@@ -13,7 +13,7 @@ export function WitzScreen() {
   const nachrichten = useNachrichten(sessionId);
   const laufend = useChatStore((s) => s.laufend);
   const fehler = useChatStore((s) => s.fehler);
-  const streamingHier = laufend && (sessionId === null || laufend.sessionId === sessionId);
+  const streamingHier = laufend !== null && laufend.sessionId === sessionId;
 
   async function senden(text: string) {
     const anfrage =
@@ -28,6 +28,7 @@ export function WitzScreen() {
       [],
       false,
       sessionId === null ? `Witz: ${text}` : undefined,
+      setSessionId, // sofort umschalten: der erste Stream ist direkt sichtbar
     );
     setSessionId(ergebnis.sessionId);
   }
@@ -58,6 +59,8 @@ export function WitzScreen() {
       <Composer
         laeuft={Boolean(streamingHier)}
         onSenden={(text) => senden(text)}
+        anhaengeErlaubt={false}
+        websucheErlaubt={false}
         onStopp={() => laufend?.abbrechen()}
       />
     </div>

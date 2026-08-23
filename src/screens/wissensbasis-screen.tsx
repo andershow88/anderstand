@@ -34,15 +34,36 @@ import {
   dokumentLoeschen,
   indexieren,
   useDokumente,
+  useEmbeddingModell,
   wissensbasisFrage,
   dokumenteRepository,
   DOKUMENTE_KEY,
 } from "@/app/wissensbasis";
 import type { DocumentRow, JobRow } from "@/db/schema";
 
-function StatusBadge({ dokument }: { dokument: DocumentRow }) {
-  if (dokument.status === "indiziert") return <Badge>indiziert</Badge>;
+function StatusBadge({
+  dokument,
+  aktivesModell,
+}: {
+  dokument: DocumentRow;
+  aktivesModell: string | null;
+}) {
+  if (dokument.status === "indexierung") return <Badge variant="secondary">indexiert…</Badge>;
   if (dokument.status === "fehler") return <Badge variant="destructive">Fehler</Badge>;
+  if (dokument.status === "indiziert") {
+    // Modellwechsel: fremde Vektoren sind unbrauchbar – die Suche lässt sie aus
+    if (aktivesModell && dokument.embeddingModell && dokument.embeddingModell !== aktivesModell) {
+      return (
+        <Badge
+          variant="destructive"
+          title="Mit anderem Embedding-Modell indiziert – neu indexieren"
+        >
+          Reindex nötig
+        </Badge>
+      );
+    }
+    return <Badge>indiziert</Badge>;
+  }
   return <Badge variant="secondary">neu</Badge>;
 }
 
@@ -78,14 +99,13 @@ function JobZeile({ job, onAbbrechen }: { job: JobRow; onAbbrechen: (id: number)
 
 export function WissensbasisScreen() {
   const queryClient = useQueryClient();
-  const [sessionId, setSessionId] = useState<number | null>(
-    () => useShellStore.getState().wissensbasisSession,
-  );
+  const [sessionId, setSessionId] = useState<number | null>(null);
   const [uploadFehler, setUploadFehler] = useState<string | null>(null);
   const [loeschenVon, setLoeschenVon] = useState<DocumentRow | null>(null);
   const dateiWahl = useRef<HTMLInputElement>(null);
 
   const dokumente = useDokumente();
+  const embeddingModell = useEmbeddingModell();
   const jobs = useJobs();
   const jobAbbrechen = useJobAbbrechen();
   const nachrichten = useNachrichten(sessionId);
@@ -98,10 +118,16 @@ export function WissensbasisScreen() {
   const setEntwurf = useShellStore((s) => s.setEntwurf);
   const entwurfGesendet = useRef(false);
 
-  // Gemerkte Session nur einmal übernehmen – danach zurücksetzen
+  // Sidebar-Klick auf einen Wissensbasis-Verlauf: reaktiv übernehmen, auch wenn der
+  // Screen bereits offen ist; danach den Merker leeren.
+  const gemerkteSession = useShellStore((s) => s.wissensbasisSession);
+  if (gemerkteSession !== null && gemerkteSession !== sessionId) {
+    // Render-Anpassung statt Effekt: übernimmt die Session auch bei offenem Screen
+    setSessionId(gemerkteSession);
+  }
   useEffect(() => {
-    useShellStore.getState().setWissensbasisSession(null);
-  }, []);
+    if (gemerkteSession !== null) useShellStore.getState().setWissensbasisSession(null);
+  }, [gemerkteSession]);
 
   const laufendeJobs = (jobs.data ?? []).filter((j) => j.status === "laeuft");
   const indizierte = (dokumente.data ?? []).filter(
@@ -173,7 +199,11 @@ export function WissensbasisScreen() {
         )}
       </div>
 
-      <TabsContent value="fragen" className="flex min-h-0 flex-1 flex-col">
+      <TabsContent
+        value="fragen"
+        forceMount
+        className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden"
+      >
         <div className="min-h-0 flex-1 overflow-y-auto">
           {(nachrichten.data?.length ?? 0) === 0 && !streamingHier ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
@@ -200,6 +230,8 @@ export function WissensbasisScreen() {
           laeuft={Boolean(streamingHier)}
           onSenden={(text) => fragen(text)}
           onStopp={() => laufend?.abbrechen()}
+          anhaengeErlaubt={false}
+          websucheErlaubt={false}
         />
       </TabsContent>
 
@@ -258,7 +290,10 @@ export function WissensbasisScreen() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{dokument.dateiname}</p>
                     <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                      <StatusBadge dokument={dokument} />
+                      <StatusBadge
+                        dokument={dokument}
+                        aktivesModell={embeddingModell.data?.technischerName ?? null}
+                      />
                       <span>{dokument.chunkAnzahl} Chunks</span>
                       {dokument.seiten !== null && <span>{dokument.seiten} Seiten</span>}
                       <span>

@@ -52,6 +52,10 @@ pub const MIGRATIONEN: &[Migration] = &[
         name: "0009_wissensbasis",
         sql: include_str!("../migrations/0009_wissensbasis.sql"),
     },
+    Migration {
+        name: "0010_chunks-unique",
+        sql: include_str!("../migrations/0010_chunks-unique.sql"),
+    },
 ];
 
 /// Trennmarke von drizzle-kit zwischen den Anweisungen einer Migration.

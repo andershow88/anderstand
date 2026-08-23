@@ -37,6 +37,7 @@ describe("Migrationen (node:sqlite)", () => {
       "0007_prompts",
       "0008_bilder",
       "0009_wissensbasis",
+      "0010_chunks-unique",
     ]);
   });
 });

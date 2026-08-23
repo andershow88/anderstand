@@ -56,6 +56,36 @@ export function useDokumente() {
   return useQuery({ queryKey: DOKUMENTE_KEY, queryFn: () => dokumenteRepository().liste() });
 }
 
+/** Aktives Embedding-Modell für die UI (null, wenn keins konfiguriert ist). */
+export function useEmbeddingModell() {
+  return useQuery({
+    queryKey: ["wissensbasis", "embedding-modell"],
+    queryFn: async () => {
+      const alle = await modelleRepository().liste("embedding");
+      return alle.find((m) => m.aktiv) ?? null;
+    },
+  });
+}
+
+/**
+ * Start-Hygiene (einmal je App-Start): verwaiste „laufende" Jobs als Fehler markieren,
+ * vom App-Ende unterbrochene Index-Läufe zurücksetzen (Teil-Chunks weg), Historie kürzen.
+ */
+export async function wissensbasisStartHygiene(): Promise<void> {
+  await jobsRepository().verwaisteAufraeumen();
+  await jobsRepository().historieKuerzen(50);
+  for (const dokument of await dokumenteRepository().inIndexierung()) {
+    await chunksRepository().loescheFuerDokument(dokument.id);
+    await dokumenteRepository().setzeNeu(
+      dokument.id,
+      "Indexierung wurde beim Beenden der App unterbrochen – bitte neu indexieren.",
+    );
+  }
+}
+
+/** Läuft gerade eine Indexierung für dieses Dokument? (Guard gegen Doppel-Läufe.) */
+const laufendeIndexLaeufe = new Set<number>();
+
 /** Erstes aktives Embedding-Modell (Reihenfolge wie Merkuly); Fehler mit klarer Anleitung. */
 export async function aktivesEmbeddingModell(): Promise<ModelRow> {
   const alle = await modelleRepository().liste("embedding");
@@ -142,7 +172,13 @@ export async function indexieren(queryClient: QueryClient, dokumentId: number): 
   const jobs = jobsRepository();
   const dokument = await dokumente.nachId(dokumentId);
   if (!dokument) throw new Error("Dokument nicht gefunden.");
+  if (laufendeIndexLaeufe.has(dokumentId)) {
+    throw new Error("Für dieses Dokument läuft bereits eine Indexierung.");
+  }
+  laufendeIndexLaeufe.add(dokumentId);
 
+  // Während des Laufs raus aus der Suche – halb ersetzte Bestände wären irreführend
+  await dokumente.setzeIndexierung(dokumentId);
   const jobId = await jobs.anlegen("wissensbasis-index", dokument.dateiname, String(dokumentId));
   const controller = new AbortController();
   registriereJobAbbruch(jobId, controller);
@@ -201,10 +237,11 @@ export async function indexieren(queryClient: QueryClient, dokumentId: number): 
     } else {
       const meldung =
         fehler instanceof Error ? fehler.message : "Unbekannter Fehler bei der Indexierung.";
+      // Die Teil-Chunks wurden gerade gelöscht – chunkAnzahl ehrlich auf 0
       await dokumente.setzeFehler(
         dokumentId,
         `Embedding nach Chunk ${geschafft} fehlgeschlagen: ${meldung}`,
-        geschafft,
+        0,
       );
       await jobs.abschliessen(jobId, "fehler", meldung);
     }
@@ -212,6 +249,7 @@ export async function indexieren(queryClient: QueryClient, dokumentId: number): 
       await logEmbedding(providerId, modellName, false, tokensSumme, Date.now() - start);
     }
   } finally {
+    laufendeIndexLaeufe.delete(dokumentId);
     jobAbbruchFreigeben(jobId);
     await invalidieren(queryClient);
   }
@@ -256,15 +294,15 @@ export async function wissensbasisFrage(
   const id = sessionId ?? (await repo.erstellen("wissensbasis", inhalt));
   if (sessionId === null) onSessionErstellt?.(id);
   const session = await repo.nachId(id);
-  await repo.nachrichtAnhaengen(id, { rolle: "user", inhalt });
-  await queryClient.invalidateQueries({ queryKey: VERLAEUFE_KEY });
-  await queryClient.invalidateQueries({ queryKey: ["nachrichten", id] });
 
-  // Retrieval: Frage embedden, dann k-NN; Folgefragen boosten die letzten Dokumente
+  // Frage-Embedding VOR dem Persistieren: scheitert es, bleibt keine Duplikat-Frage zurück
   const frageStart = Date.now();
   const frageVektor = await mitWiederholung(() =>
     embeddings.embed(inhalt, embeddingModell.technischerName),
   );
+  await repo.nachrichtAnhaengen(id, { rolle: "user", inhalt });
+  await queryClient.invalidateQueries({ queryKey: VERLAEUFE_KEY });
+  await queryClient.invalidateQueries({ queryKey: ["nachrichten", id] });
   await logEmbedding(
     embeddingModell.provider,
     embeddingModell.technischerName,
@@ -276,10 +314,18 @@ export async function wissensbasisFrage(
   const istFolgefrage = sessionId !== null && letzteDokIds.length > 0;
   const treffer = istFolgefrage
     ? waehleMitBoost(
-        await chunksRepository().suche(frageVektor.vektor, FOLGEFRAGE_POOL_TOP_K),
+        await chunksRepository().suche(
+          frageVektor.vektor,
+          FOLGEFRAGE_POOL_TOP_K,
+          embeddingModell.technischerName,
+        ),
         letzteDokIds,
       )
-    : await chunksRepository().suche(frageVektor.vektor, RAG_TOP_K);
+    : await chunksRepository().suche(
+        frageVektor.vektor,
+        RAG_TOP_K,
+        embeddingModell.technischerName,
+      );
 
   if (treffer.length === 0) {
     // Wie die Referenz: fester Hinweis statt einer geratenen Antwort

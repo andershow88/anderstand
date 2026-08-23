@@ -30,11 +30,16 @@ export function Composer({
   onSenden,
   onStopp,
   autoFokus = true,
+  anhaengeErlaubt = true,
+  websucheErlaubt = true,
 }: {
   laeuft: boolean;
   onSenden: (text: string, bilder: NeuerBildAnhang[], websuche: boolean) => Promise<unknown>;
   onStopp: () => void;
   autoFokus?: boolean;
+  /** Screens ohne Bild-Support (Dokumente, URL, Witz, Wissensbasis) schalten das ab. */
+  anhaengeErlaubt?: boolean;
+  websucheErlaubt?: boolean;
 }) {
   const [text, setText] = useState("");
   const [bilder, setBilder] = useState<NeuerBildAnhang[]>([]);
@@ -58,11 +63,11 @@ export function Composer({
   const modell =
     (modelle.data ?? []).find((m) => m.technischerName === standard.data) ??
     (modelle.data ?? [])[0];
-  const websucheMoeglich = modell?.websuche ?? false;
+  const websucheMoeglich = (modell?.websuche ?? false) && websucheErlaubt;
   // Abgeleitet statt State-Reset: Der Schalter darf einen Modellwechsel nicht überleben,
   // sonst ginge die Anfrage mit fremdem Modellnamen an die OpenAI-Responses-API.
   const websucheAktiv = websuche && websucheMoeglich;
-  const visionAktiv = (modell?.vision ?? false) && !websucheAktiv;
+  const visionAktiv = (modell?.vision ?? false) && !websucheAktiv && anhaengeErlaubt;
 
   // /-Schnellzugriff auf Prompt-Vorlagen (1.8)
   const prompts = usePrompts();

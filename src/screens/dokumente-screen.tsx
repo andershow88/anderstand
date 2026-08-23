@@ -67,6 +67,7 @@ export function DokumenteScreen() {
         [],
         false,
         titel,
+        setSessionId, // sofort umschalten: der Stream ist ab der ersten Antwort sichtbar
       );
       setSessionId(ergebnis.sessionId);
     } catch (fehler) {
@@ -93,6 +94,8 @@ export function DokumenteScreen() {
         <Composer
           laeuft={Boolean(streamingHier)}
           onSenden={(text) => sendeNachricht(queryClient, "dokument", sessionId, text)}
+          anhaengeErlaubt={false}
+          websucheErlaubt={false}
           onStopp={() => laufend?.abbrechen()}
         />
       </div>

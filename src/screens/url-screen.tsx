@@ -72,6 +72,7 @@ export function UrlScreen() {
         [],
         false,
         `${titel || host} – ${aktionInfo.titel}`,
+        setSessionId, // sofort umschalten: der Stream ist ab der ersten Antwort sichtbar
       );
       setSessionId(ergebnis.sessionId);
     } catch (fehler) {
@@ -105,6 +106,8 @@ export function UrlScreen() {
         <Composer
           laeuft={Boolean(streamingHier)}
           onSenden={(text) => sendeNachricht(queryClient, "url", sessionId, text)}
+          anhaengeErlaubt={false}
+          websucheErlaubt={false}
           onStopp={() => laufend?.abbrechen()}
         />
       </div>

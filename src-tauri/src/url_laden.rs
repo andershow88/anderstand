@@ -42,44 +42,54 @@ pub fn ist_gesperrte_ip(ip: &IpAddr) -> bool {
     }
 }
 
-/// Prüft eine URL vor dem Abruf; liefert eine deutsche Fehlermeldung oder None.
-pub fn pruefe_ssrf_ziel(url: &reqwest::Url) -> Option<String> {
+/// Prüft eine URL und liefert bei Hostnamen die GEPRÜFTE Adresse zum Pinnen –
+/// damit Verbindungsaufbau und Prüfung dieselbe IP nutzen (kein DNS-Rebinding).
+pub fn pruefe_und_addr(url: &reqwest::Url) -> Result<Option<std::net::SocketAddr>, String> {
     if url.scheme() != "http" && url.scheme() != "https" {
-        return Some("URL muss mit http:// oder https:// beginnen.".to_string());
+        return Err("URL muss mit http:// oder https:// beginnen.".to_string());
     }
     let host = url.host_str().unwrap_or_default().to_lowercase();
     if host.is_empty() {
-        return Some("Ungültiger Host.".to_string());
+        return Err("Ungültiger Host.".to_string());
     }
     if host == "localhost" || host == "ip6-localhost" || host.ends_with(".localhost") {
-        return Some("Lokale Ziele sind nicht erlaubt.".to_string());
+        return Err("Lokale Ziele sind nicht erlaubt.".to_string());
     }
     if let Ok(ip) = host.parse::<IpAddr>() {
         if ist_gesperrte_ip(&ip) {
-            return Some("Diese IP-Adresse ist nicht erlaubt (privates/lokales Netz).".to_string());
+            return Err("Diese IP-Adresse ist nicht erlaubt (privates/lokales Netz).".to_string());
         }
-        return None;
+        // IP-Literal: reqwest verbindet direkt dorthin, kein Pinning nötig
+        return Ok(None);
     }
     // DNS fail-closed: nicht auflösbar oder gesperrte Adresse → ablehnen
     let port = url.port_or_known_default().unwrap_or(443);
     match (host.as_str(), port).to_socket_addrs() {
         Ok(adressen) => {
+            let mut erlaubte: Option<std::net::SocketAddr> = None;
             let mut gefunden = false;
             for adresse in adressen {
                 gefunden = true;
                 if ist_gesperrte_ip(&adresse.ip()) {
-                    return Some("Ziel-IP ist nicht erlaubt (privates/lokales Netz).".to_string());
+                    return Err("Ziel-IP ist nicht erlaubt (privates/lokales Netz).".to_string());
                 }
+                erlaubte.get_or_insert(adresse);
             }
             if !gefunden {
-                return Some(
-                    "Ziel-Host konnte nicht aufgelöst werden — Abruf abgelehnt.".to_string(),
+                return Err(
+                    "Ziel-Host konnte nicht aufgelöst werden — Abruf abgelehnt.".to_string()
                 );
             }
-            None
+            Ok(erlaubte)
         }
-        Err(_) => Some("Ziel-Host konnte nicht aufgelöst werden — Abruf abgelehnt.".to_string()),
+        Err(_) => Err("Ziel-Host konnte nicht aufgelöst werden — Abruf abgelehnt.".to_string()),
     }
+}
+
+/// Prüft eine URL vor dem Abruf; liefert eine deutsche Fehlermeldung oder None.
+#[cfg(test)]
+pub fn pruefe_ssrf_ziel(url: &reqwest::Url) -> Option<String> {
+    pruefe_und_addr(url).err()
 }
 
 #[derive(Debug, Serialize)]
@@ -89,21 +99,23 @@ pub struct UrlInhalt {
     pub status: u16,
 }
 
-/// Lädt eine Webseite mit SSRF-Prüfung je Redirect-Sprung.
+/// Lädt eine Webseite mit SSRF-Prüfung je Redirect-Sprung. Die geprüfte IP wird für den
+/// Verbindungsaufbau gepinnt (reqwest resolve) – Prüfung und Abruf nutzen dieselbe Adresse.
 #[tauri::command(async)]
 pub async fn url_laden(url: String) -> Result<UrlInhalt, String> {
-    let client = reqwest::Client::builder()
-        .timeout(TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(USER_AGENT)
-        .build()
-        .map_err(|_| "HTTP-Client konnte nicht erstellt werden.".to_string())?;
-
     let mut aktuelle = reqwest::Url::parse(url.trim()).map_err(|_| "Ungültige URL.".to_string())?;
     for _ in 0..=MAX_REDIRECTS {
-        if let Some(fehler) = pruefe_ssrf_ziel(&aktuelle) {
-            return Err(fehler);
+        let gepinnt = pruefe_und_addr(&aktuelle)?;
+        let mut builder = reqwest::Client::builder()
+            .timeout(TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(USER_AGENT);
+        if let (Some(adresse), Some(host)) = (gepinnt, aktuelle.host_str()) {
+            builder = builder.resolve(host, adresse);
         }
+        let client = builder
+            .build()
+            .map_err(|_| "HTTP-Client konnte nicht erstellt werden.".to_string())?;
         let antwort = client.get(aktuelle.clone()).send().await.map_err(|e| {
             if e.is_timeout() {
                 "Zeitüberschreitung beim Laden der Seite.".to_string()
@@ -129,13 +141,22 @@ pub async fn url_laden(url: String) -> Result<UrlInhalt, String> {
                 status.as_u16()
             ));
         }
-        let bytes = antwort
-            .bytes()
+        // Strömend lesen und beim Cap abbrechen – nie mehr als MAX_BYTES herunterladen
+        let mut gesammelt: Vec<u8> = Vec::new();
+        let mut antwort = antwort;
+        while let Some(stueck) = antwort
+            .chunk()
             .await
-            .map_err(|_| "Die Seite konnte nicht gelesen werden.".to_string())?;
-        let begrenzt = &bytes[..bytes.len().min(MAX_BYTES)];
+            .map_err(|_| "Die Seite konnte nicht gelesen werden.".to_string())?
+        {
+            let rest = MAX_BYTES.saturating_sub(gesammelt.len());
+            if rest == 0 {
+                break;
+            }
+            gesammelt.extend_from_slice(&stueck[..stueck.len().min(rest)]);
+        }
         return Ok(UrlInhalt {
-            html: String::from_utf8_lossy(begrenzt).into_owned(),
+            html: String::from_utf8_lossy(&gesammelt).into_owned(),
             end_url: aktuelle.to_string(),
             status: status.as_u16(),
         });

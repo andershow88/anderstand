@@ -45,6 +45,16 @@ export class DokumenteRepository {
     await this.db.update(documents).set({ aktiv }).where(eq(documents.id, id));
   }
 
+  /** Während des Laufs raus aus der Suche: Status „indexierung" (siehe Start-Hygiene). */
+  async setzeIndexierung(id: number): Promise<void> {
+    await this.db.update(documents).set({ status: "indexierung" }).where(eq(documents.id, id));
+  }
+
+  /** Dokumente, deren Index-Lauf vom App-Ende unterbrochen wurde. */
+  async inIndexierung(): Promise<DocumentRow[]> {
+    return this.db.select().from(documents).where(eq(documents.status, "indexierung"));
+  }
+
   async setzeFehler(id: number, meldung: string, chunkAnzahl: number): Promise<void> {
     await this.db
       .update(documents)
@@ -114,6 +124,7 @@ export class ChunksRepository {
   async suche(
     frageEmbedding: number[],
     topK: number,
+    embeddingModell: string,
     nurDokumentIds?: number[],
   ): Promise<ChunkTreffer[]> {
     const frage = JSON.stringify(frageEmbedding);
@@ -124,12 +135,15 @@ export class ChunksRepository {
             sql`, `,
           )})`
         : sql``;
+    // Nur Dokumente mit dem AKTIVEN Embedding-Modell: fremde Vektoren hätten andere
+    // Dimensionen – der Vergleich wäre bedeutungslos bzw. bräche die Abfrage.
     const zeilen = await this.db.all<[number, number, string, number | null, string, number]>(sql`
       SELECT c.id, c.document_id, d.dateiname, c.seite_von, c.inhalt,
              vec_distance_cosine(c.embedding, ${frage}) AS distanz
       FROM chunks c
       JOIN documents d ON d.id = c.document_id
-      WHERE d.aktiv = 1 AND d.status = 'indiziert'${filter}
+      WHERE d.aktiv = 1 AND d.status = 'indiziert'
+        AND d.embedding_modell = ${embeddingModell}${filter}
       ORDER BY distanz ASC, c.id ASC
       LIMIT ${topK}`);
     return zeilen.map(([chunkId, documentId, dateiname, seiteVon, inhalt, distanz]) => ({

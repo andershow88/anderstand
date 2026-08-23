@@ -67,7 +67,7 @@ describe("ChunksRepository.suche", () => {
       [0.9, 0.1],
     ]);
     await dokumentMitChunks("fern.pdf", [[0, 1]]);
-    const treffer = await chunksRepo.suche([1, 0], 2);
+    const treffer = await chunksRepo.suche([1, 0], 2, "text-embedding-3-small");
     expect(treffer).toHaveLength(2);
     expect(treffer[0].dateiname).toBe("nah.pdf");
     expect(treffer[0].distanz).toBeCloseTo(0, 5);
@@ -91,16 +91,41 @@ describe("ChunksRepository.suche", () => {
       inhalt: "unindiziert",
       embedding: [1, 0],
     });
-    expect(await chunksRepo.suche([1, 0], 5)).toEqual([]);
+    expect(await chunksRepo.suche([1, 0], 5, "text-embedding-3-small")).toEqual([]);
     expect(await chunksRepo.anzahlIndiziert()).toBe(0);
   });
 
   it("filtert optional auf bestimmte Dokumente (Folgefrage-Pool)", async () => {
     const a = await dokumentMitChunks("a.pdf", [[1, 0]]);
     await dokumentMitChunks("b.pdf", [[1, 0]]);
-    const nurA = await chunksRepo.suche([1, 0], 5, [a]);
+    const nurA = await chunksRepo.suche([1, 0], 5, "text-embedding-3-small", [a]);
     expect(nurA).toHaveLength(1);
     expect(nurA[0].documentId).toBe(a);
+  });
+
+  it("filtert auf das aktive Embedding-Modell (Dimension-Mismatch-Schutz)", async () => {
+    await dokumentMitChunks("alt.pdf", [[1, 0]]);
+    expect(await chunksRepo.suche([1, 0], 5, "anderes-modell")).toEqual([]);
+    expect(await chunksRepo.suche([1, 0], 5, "text-embedding-3-small")).toHaveLength(1);
+  });
+
+  it("nimmt Dokumente im Status indexierung aus der Suche und findet sie zur Hygiene", async () => {
+    const id = await dokumentMitChunks("lauf.pdf", [[1, 0]]);
+    await repo.setzeIndexierung(id);
+    expect(await chunksRepo.suche([1, 0], 5, "text-embedding-3-small")).toEqual([]);
+    expect((await repo.inIndexierung()).map((d) => d.id)).toEqual([id]);
+  });
+
+  it("weist doppelte chunk_index je Dokument hart ab (UNIQUE)", async () => {
+    const id = await dokumentMitChunks("a.pdf", [[1, 0]]);
+    await expect(
+      chunksRepo.anhaengen(id, {
+        chunkIndex: 0,
+        seiteVon: null,
+        inhalt: "doppelt",
+        embedding: [0, 1],
+      }),
+    ).rejects.toThrow();
   });
 
   it("ersetzt den Chunk-Bestand beim Reindex", async () => {

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { installAppMenu, type MenuAktionen } from "@/app/menu";
 import { router } from "@/app/router";
 import { installShortcuts } from "@/app/shortcuts";
+import { wissensbasisStartHygiene } from "@/app/wissensbasis";
 import { useShellStore } from "@/app/shell-store";
 import { ThemeProvider } from "@/app/theme-provider";
 import type { ThemeSpeicher } from "@/app/theme-speicher";
@@ -31,6 +32,10 @@ export default function App({
   useEffect(() => {
     void showMainWindow().catch((error: unknown) => {
       console.warn("Fenster konnte nicht angezeigt werden:", error);
+    });
+    // Start-Hygiene: verwaiste Jobs/Index-Läufe aus früheren Sitzungen aufräumen
+    void wissensbasisStartHygiene().catch((error: unknown) => {
+      console.warn("Job-Aufräumen fehlgeschlagen:", error);
     });
   }, []);
 
