@@ -15,6 +15,31 @@ pub const GEMINI_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v
 
 /// Azure-Modelle-Endpunkt aus Endpoint + api-version (Merkuly nutzt bewusst /models,
 /// nicht /deployments – letzteres läuft hinter ARM und wirft Timeouts).
+/// Azure-Endpoint aus dem Webview absichern: nur HTTPS, nur Azure-Hosts, keine
+/// Zugangsdaten/Sonderports – der Key geht sonst an beliebige Ziele.
+pub fn pruefe_azure_endpoint(endpoint: &str) -> Result<String, String> {
+    let url = reqwest::Url::parse(endpoint.trim())
+        .map_err(|_| "Der Azure-Endpoint ist keine gültige URL.".to_string())?;
+    if url.scheme() != "https" {
+        return Err("Der Azure-Endpoint muss mit https:// beginnen.".to_string());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Der Azure-Endpoint darf keine Zugangsdaten enthalten.".to_string());
+    }
+    if url.port().is_some() {
+        return Err("Der Azure-Endpoint darf keinen Port enthalten.".to_string());
+    }
+    let host = url.host_str().unwrap_or_default().to_lowercase();
+    let erlaubt = [".azure.com", ".azure.us", ".azure.cn"];
+    if !erlaubt.iter().any(|suffix| host.ends_with(suffix)) {
+        return Err(
+            "Der Azure-Endpoint muss auf einen Azure-Host zeigen (z. B. https://<ressource>.openai.azure.com/)."
+                .to_string(),
+        );
+    }
+    Ok(url.to_string())
+}
+
 pub fn azure_models_url(endpoint: &str, api_version: &str) -> String {
     let basis = endpoint.trim().trim_end_matches('/');
     let roh = format!("{basis}/openai/models");
@@ -132,6 +157,7 @@ pub async fn provider_testen(
                         .to_string(),
                 );
             };
+            let endpoint = pruefe_azure_endpoint(&endpoint)?;
             let version = api_version
                 .filter(|v| !v.trim().is_empty())
                 .unwrap_or_else(|| "2024-10-21".to_string());
@@ -174,6 +200,19 @@ mod tests {
     fn openai_url_ist_der_models_endpunkt() {
         assert_eq!(OPENAI_MODELS_URL, "https://api.openai.com/v1/models");
         assert_eq!(XAI_MODELS_URL, "https://api.x.ai/v1/models");
+    }
+
+    #[test]
+    fn azure_endpoint_wird_nativ_validiert() {
+        assert!(pruefe_azure_endpoint("https://mein.openai.azure.com/").is_ok());
+        assert!(pruefe_azure_endpoint("https://mein.cognitiveservices.azure.com").is_ok());
+        assert!(pruefe_azure_endpoint("https://foundry.services.ai.azure.com/openai/v1").is_ok());
+        assert!(pruefe_azure_endpoint("http://mein.openai.azure.com/").is_err());
+        assert!(pruefe_azure_endpoint("https://evil.example.org/").is_err());
+        assert!(pruefe_azure_endpoint("https://azure.com.evil.org/").is_err());
+        assert!(pruefe_azure_endpoint("https://user:pw@mein.openai.azure.com/").is_err());
+        assert!(pruefe_azure_endpoint("https://mein.openai.azure.com:8443/").is_err());
+        assert!(pruefe_azure_endpoint("https://127.0.0.1/").is_err());
     }
 
     #[test]

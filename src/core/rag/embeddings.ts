@@ -16,6 +16,23 @@ export interface EmbeddingProvider {
   embed(text: string, modell: string, signal?: AbortSignal): Promise<EmbeddingErgebnis>;
 }
 
+/** Wartezeit, die ein Abbruch sofort beendet – kein 10-s-Nachlauf nach dem Stopp. */
+export function abbrechbarWarten(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((erfolg) => {
+    if (signal?.aborted) {
+      erfolg();
+      return;
+    }
+    const timer = setTimeout(fertig, ms);
+    function fertig() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", fertig);
+      erfolg();
+    }
+    signal?.addEventListener("abort", fertig, { once: true });
+  });
+}
+
 /** Feste Backoff-Delays der Referenz: 1 Versuch + 3 Wiederholungen. */
 export const RETRY_DELAYS_MS = [0, 2000, 5000, 10_000];
 
@@ -30,12 +47,13 @@ function istTransient(fehler: unknown): boolean {
 export async function mitWiederholung<T>(
   fn: () => Promise<T>,
   signal?: AbortSignal,
-  warte: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  warte: (ms: number, signal?: AbortSignal) => Promise<void> = abbrechbarWarten,
 ): Promise<T> {
   let letzter: unknown;
   for (const delay of RETRY_DELAYS_MS) {
     if (signal?.aborted) throw abbruchFehler(signal);
-    if (delay > 0) await warte(delay);
+    if (delay > 0) await warte(delay, signal);
+    if (signal?.aborted) throw abbruchFehler(signal);
     try {
       return await fn();
     } catch (fehler) {

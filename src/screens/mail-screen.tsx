@@ -11,6 +11,16 @@ import {
 } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,6 +68,7 @@ export function MailScreen() {
   const [antwortVorgabe, setAntwortVorgabe] = useState("");
   const [antwortText, setAntwortText] = useState("");
   const [nameEingabe, setNameEingabe] = useState<string | null>(null);
+  const [loeschenOffen, setLoeschenOffen] = useState(false);
   const dateiWahl = useRef<HTMLInputElement>(null);
 
   const gefiltert = (mails.data ?? []).filter((m) => {
@@ -112,16 +123,16 @@ export function MailScreen() {
     }
   }
 
-  async function kiAusfuehren(aktion: MailAktion) {
+  async function kiAusfuehren(aktion: MailAktion, nameDirekt?: string) {
     if (!mail) return;
-    if (aktion.art === "aufgaben" && !nutzerName.data) {
+    if (aktion.art === "aufgaben" && !nutzerName.data && !nameDirekt) {
       setNameEingabe("");
       return;
     }
     setKiLaeuft(true);
     setKiErgebnis(null);
     try {
-      const text = await mailKiAktion(mail, aktion);
+      const text = await mailKiAktion(mail, aktion, nameDirekt);
       if (aktion.art === "antwort") setAntwortText(text);
       else setKiErgebnis(text);
     } catch (fehler) {
@@ -254,10 +265,7 @@ export function MailScreen() {
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Mail löschen"
-                    onClick={() => {
-                      loeschen.mutate(mail.id);
-                      setGewaehlt(null);
-                    }}
+                    onClick={() => setLoeschenOffen(true)}
                   >
                     <Trash2Icon />
                   </Button>
@@ -321,9 +329,18 @@ export function MailScreen() {
                     size="sm"
                     disabled={!nameEingabe.trim()}
                     onClick={() => {
-                      nutzerNameSetzen.mutate(nameEingabe);
-                      setNameEingabe(null);
-                      void kiAusfuehren({ art: "aufgaben" });
+                      // Erst speichern (und den Query aktualisieren), dann die Aufgaben-Suche
+                      void nutzerNameSetzen
+                        .mutateAsync(nameEingabe)
+                        .then(() => {
+                          setNameEingabe(null);
+                          return kiAusfuehren({ art: "aufgaben" }, nameEingabe);
+                        })
+                        .catch(() =>
+                          toast.error(
+                            "Name konnte nicht gespeichert werden – bitte erneut versuchen.",
+                          ),
+                        );
                     }}
                   >
                     Speichern
@@ -420,6 +437,28 @@ export function MailScreen() {
           </div>
         )}
       </section>
+
+      <AlertDialog open={loeschenOffen} onOpenChange={setLoeschenOffen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Mail löschen?</AlertDialogTitle>
+            <AlertDialogDescription>
+              „{mail?.betreff}“ wird aus Anderstand entfernt. Die Originaldatei bleibt unberührt.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Abbrechen</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (mail) loeschen.mutate(mail.id);
+                setGewaehlt(null);
+              }}
+            >
+              Löschen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

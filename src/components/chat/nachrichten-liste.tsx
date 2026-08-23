@@ -122,7 +122,7 @@ function Blase({ nachricht, anhaenge }: { nachricht: MessageRow; anhaenge: Attac
           ))}
         </ul>
       )}
-      <div className="flex items-center gap-1 pl-1 opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="flex items-center gap-1 pl-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
         <KopierKnopf text={nachricht.inhalt} />
         <VorleseKnopf kennung={`nachricht-${nachricht.id}`} text={nachricht.inhalt} />
         <KostenPille

@@ -73,11 +73,36 @@ pub fn anhang_speichern(
     Ok(relativ)
 }
 
+/// Löst einen files/-Relativpfad auf und stellt sicher, dass das Ziel auch NACH dem Auflösen
+/// von Symlinks unter files/ liegt (kein Symlink darf aus dem Datenordner hinausführen).
+/// Ok(None) = Datei existiert nicht.
+fn sicherer_files_pfad(datenordner: &Path, pfad: &str) -> Result<Option<PathBuf>, String> {
+    pruefe_relativpfad(pfad)?;
+    let wurzel = datenordner.join("files");
+    let ziel = datenordner.join(pfad);
+    let Ok(ziel_meta) = fs::symlink_metadata(&ziel) else {
+        return Ok(None);
+    };
+    if ziel_meta.file_type().is_symlink() {
+        return Err("Ungültiger Anhangspfad.".to_string());
+    }
+    let wurzel_kanonisch = wurzel
+        .canonicalize()
+        .map_err(|_| "Anhang nicht gefunden.".to_string())?;
+    let ziel_kanonisch = ziel
+        .canonicalize()
+        .map_err(|_| "Anhang nicht gefunden.".to_string())?;
+    if !ziel_kanonisch.starts_with(&wurzel_kanonisch) {
+        return Err("Ungültiger Anhangspfad.".to_string());
+    }
+    Ok(Some(ziel_kanonisch))
+}
+
 /// Liest einen zuvor gespeicherten Anhang (für die Anzeige im Verlauf).
 #[tauri::command]
 pub fn anhang_lesen(app: tauri::AppHandle, pfad: String) -> Result<String, String> {
-    pruefe_relativpfad(&pfad)?;
-    let quelle = datenordner(&app)?.join(&pfad);
+    let quelle = sicherer_files_pfad(&datenordner(&app)?, &pfad)?
+        .ok_or_else(|| "Anhang nicht gefunden.".to_string())?;
     let bytes = fs::read(&quelle).map_err(|_| "Anhang nicht gefunden.".to_string())?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
@@ -118,8 +143,9 @@ pub fn bildschirmfoto_aufnehmen(app: tauri::AppHandle) -> Result<Option<String>,
 /// Bereits fehlende Dateien gelten als erledigt.
 #[tauri::command]
 pub fn anhang_loeschen(app: tauri::AppHandle, pfad: String) -> Result<(), String> {
-    pruefe_relativpfad(&pfad)?;
-    let ziel = datenordner(&app)?.join(&pfad);
+    let Some(ziel) = sicherer_files_pfad(&datenordner(&app)?, &pfad)? else {
+        return Ok(());
+    };
     match fs::remove_file(&ziel) {
         Ok(()) => Ok(()),
         Err(f) if f.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -146,6 +172,19 @@ fn pruefe_exportziel(pfad: &str, endungen: &[&str]) -> Result<(), String> {
         let library = std::path::Path::new(&home).join("Library");
         if ziel.starts_with(&library) {
             return Err("In den Library-Ordner darf nicht exportiert werden.".to_string());
+        }
+        // Auch über Symlinks darf es nicht in Systemordner gehen: den Elternordner kanonisieren
+        if let Some(eltern) = ziel.parent() {
+            if let Ok(kanonisch) = eltern.canonicalize() {
+                let k = kanonisch.display().to_string();
+                if gesperrt
+                    .iter()
+                    .any(|g| k.starts_with(g.trim_end_matches('/')))
+                    || kanonisch.starts_with(&library)
+                {
+                    return Err("In Systemordner darf nicht exportiert werden.".to_string());
+                }
+            }
         }
     }
     let endung = ziel
@@ -263,6 +302,27 @@ mod tests {
             pruefe_exportziel(&format!("{home}/Library/LaunchAgents/a.json"), &["json"]).is_err()
         );
         assert!(pruefe_exportziel(&format!("{home}/Downloads/a.json"), &["json"]).is_ok());
+    }
+
+    #[test]
+    fn files_pfade_folgen_keinen_symlinks_nach_aussen() {
+        let ordner = std::env::temp_dir().join(format!("anderstand-files-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&ordner);
+        fs::create_dir_all(ordner.join("files/2026/08")).unwrap();
+        fs::write(ordner.join("files/2026/08/echt.png"), b"x").unwrap();
+        let geheim = ordner.join("geheim.txt");
+        fs::write(&geheim, b"g").unwrap();
+        std::os::unix::fs::symlink(&geheim, ordner.join("files/2026/08/link.txt")).unwrap();
+
+        assert!(sicherer_files_pfad(&ordner, "files/2026/08/echt.png")
+            .unwrap()
+            .is_some());
+        assert!(sicherer_files_pfad(&ordner, "files/2026/08/fehlt.png")
+            .unwrap()
+            .is_none());
+        assert!(sicherer_files_pfad(&ordner, "files/2026/08/link.txt").is_err());
+        assert!(sicherer_files_pfad(&ordner, "files/../geheim.txt").is_err());
+        let _ = fs::remove_dir_all(&ordner);
     }
 
     #[test]

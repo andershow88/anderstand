@@ -71,34 +71,95 @@ fn ausfuehren(programm: &Path, args: &[&str]) -> Result<(), String> {
     })
 }
 
-/// Temporäre Ein-/Ausgabedateien im App-Cache; Rückgabe = Bytes der Ausgabedatei.
-fn mit_temp_dateien<F>(
-    app: &tauri::AppHandle,
-    eingabe: &[u8],
-    eingabe_endung: &str,
-    ausgabe_endung: &str,
-    lauf: F,
-) -> Result<Vec<u8>, String>
-where
-    F: FnOnce(&Path, &Path) -> Result<(), String>,
-{
+/// Privater Arbeitsordner je Lauf (0700, Dateien 0600), der beim Drop restlos verschwindet –
+/// auch wenn das Werkzeug mit Fehler abbricht. Entschlüsselte PDFs liegen so nie länger als
+/// nötig und nie für andere Nutzer lesbar auf der Platte.
+struct TempOrdner {
+    pfad: PathBuf,
+}
+
+impl TempOrdner {
+    fn neu(app: &tauri::AppHandle) -> Result<Self, String> {
+        use std::os::unix::fs::PermissionsExt;
+        use tauri::Manager;
+        let cache = app
+            .path()
+            .app_cache_dir()
+            .map_err(|_| "Cache-Ordner nicht verfügbar.".to_string())?
+            .join("werkzeuge");
+        std::fs::create_dir_all(&cache).map_err(|f| format!("Cache nicht anlegbar: {f}"))?;
+        let pfad = cache.join(zufall_hex());
+        std::fs::create_dir(&pfad).map_err(|f| format!("Arbeitsordner nicht anlegbar: {f}"))?;
+        std::fs::set_permissions(&pfad, std::fs::Permissions::from_mode(0o700))
+            .map_err(|f| format!("Arbeitsordner nicht absicherbar: {f}"))?;
+        Ok(Self { pfad })
+    }
+
+    fn datei(&self, name: &str) -> PathBuf {
+        self.pfad.join(name)
+    }
+
+    /// Schreibt eine Datei nur für den Besitzer lesbar (0600).
+    fn schreibe(&self, name: &str, inhalt: &[u8]) -> Result<PathBuf, String> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let pfad = self.datei(name);
+        let mut datei = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&pfad)
+            .map_err(|f| format!("Datei nicht schreibbar: {f}"))?;
+        datei
+            .write_all(inhalt)
+            .map_err(|f| format!("Datei nicht schreibbar: {f}"))?;
+        Ok(pfad)
+    }
+}
+
+impl Drop for TempOrdner {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.pfad);
+    }
+}
+
+/// 16 zufällige Bytes aus /dev/urandom als Hex – kryptografisch zufällige Ordnernamen.
+fn zufall_hex() -> String {
+    use std::io::Read;
+    let mut bytes = [0u8; 16];
+    if std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .is_err()
+    {
+        // Rückfall: zeitbasiert – nur wenn /dev/urandom nicht lesbar ist
+        return crate::dateien::zufalls_id();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Beim App-Start: Reste abgebrochener Läufe (Absturz, Kill) entfernen.
+pub fn werkzeug_cache_aufraeumen(app: &tauri::AppHandle) {
     use tauri::Manager;
-    let cache = app
-        .path()
-        .app_cache_dir()
-        .map_err(|_| "Cache-Ordner nicht verfügbar.".to_string())?
-        .join("werkzeuge");
-    std::fs::create_dir_all(&cache).map_err(|f| format!("Cache nicht anlegbar: {f}"))?;
-    let kennung = crate::dateien::zufalls_id();
-    let ein = cache.join(format!("{kennung}-ein.{eingabe_endung}"));
-    let aus = cache.join(format!("{kennung}-aus.{ausgabe_endung}"));
-    std::fs::write(&ein, eingabe).map_err(|f| format!("Eingabe nicht schreibbar: {f}"))?;
-    let ergebnis = lauf(&ein, &aus).and_then(|()| {
-        std::fs::read(&aus).map_err(|_| "Das Werkzeug hat keine Ausgabedatei erzeugt.".to_string())
-    });
-    let _ = std::fs::remove_file(&ein);
-    let _ = std::fs::remove_file(&aus);
-    ergebnis
+    if let Ok(cache) = app.path().app_cache_dir() {
+        let _ = std::fs::remove_dir_all(cache.join("werkzeuge"));
+    }
+}
+
+/// Passwörter gehen NIE über argv (sichtbar für jeden Prozess desselben Nutzers), sondern
+/// über eine qpdf-Argumentdatei (`@datei`, eine Option je Zeile, 0600).
+fn pruefe_passwort(passwort: &str) -> Result<(), String> {
+    if passwort.is_empty() {
+        return Err("Bitte ein Passwort angeben.".to_string());
+    }
+    if passwort
+        .chars()
+        .any(|c| c == '\n' || c == '\r' || c.is_control())
+    {
+        return Err(
+            "Das Passwort darf keine Zeilenumbrüche oder Steuerzeichen enthalten.".to_string(),
+        );
+    }
+    Ok(())
 }
 
 fn qpdf_pfad() -> Result<PathBuf, String> {
@@ -107,75 +168,88 @@ fn qpdf_pfad() -> Result<PathBuf, String> {
     })
 }
 
+/// Führt qpdf mit Argumenten aus einer 0600-Datei aus; liefert die Ausgabe-PDF.
+fn qpdf_lauf(
+    app: &tauri::AppHandle,
+    eingabe: &[u8],
+    argumente: &[String],
+    fehler_praefix: &str,
+) -> Result<Vec<u8>, String> {
+    let qpdf = qpdf_pfad()?;
+    let ordner = TempOrdner::neu(app)?;
+    let ein = ordner.schreibe("ein.pdf", eingabe)?;
+    let aus = ordner.datei("aus.pdf");
+    let mut zeilen = argumente.to_vec();
+    zeilen.push(ein.display().to_string());
+    zeilen.push(aus.display().to_string());
+    let args_datei = ordner.schreibe("args.txt", format!("{}\n", zeilen.join("\n")).as_bytes())?;
+    ausfuehren(&qpdf, &[&format!("@{}", args_datei.display())])
+        .map_err(|f| format!("{fehler_praefix}: {f}"))?;
+    std::fs::read(&aus).map_err(|_| "Das Werkzeug hat keine Ausgabedatei erzeugt.".to_string())
+}
+
 /// PDF mit AES-256 verschlüsseln (qpdf --encrypt), Nutzer- und Besitzer-Passwort identisch.
-#[tauri::command]
-pub fn pdf_verschluesseln(
+#[tauri::command(async)]
+pub async fn pdf_verschluesseln(
     app: tauri::AppHandle,
     daten_base64: String,
     passwort: String,
 ) -> Result<String, String> {
-    if passwort.is_empty() {
-        return Err("Bitte ein Passwort angeben.".to_string());
-    }
+    pruefe_passwort(&passwort)?;
     let bytes = crate::dateien::base64_dekodieren(&daten_base64)?;
-    let qpdf = qpdf_pfad()?;
-    let ausgabe = mit_temp_dateien(&app, &bytes, "pdf", "pdf", |ein, aus| {
-        ausfuehren(
-            &qpdf,
-            &[
-                "--encrypt",
-                &passwort,
-                &passwort,
-                "256",
-                "--",
-                &ein.display().to_string(),
-                &aus.display().to_string(),
-            ],
-        )
-        .map_err(|f| format!("Verschlüsseln fehlgeschlagen: {f}"))
-    })?;
+    let ausgabe = tauri::async_runtime::spawn_blocking(move || {
+        let args = vec![
+            "--encrypt".to_string(),
+            passwort.clone(),
+            passwort,
+            "256".to_string(),
+            "--".to_string(),
+        ];
+        qpdf_lauf(&app, &bytes, &args, "Verschlüsseln fehlgeschlagen")
+    })
+    .await
+    .map_err(|_| "Verschlüsseln abgebrochen.".to_string())??;
     Ok(crate::dateien::base64_kodieren(&ausgabe))
 }
 
-/// PDF entschlüsseln (qpdf --decrypt --password=…).
-#[tauri::command]
-pub fn pdf_entschluesseln(
+/// PDF entschlüsseln (qpdf --decrypt, Passwort über Argumentdatei).
+#[tauri::command(async)]
+pub async fn pdf_entschluesseln(
     app: tauri::AppHandle,
     daten_base64: String,
     passwort: String,
 ) -> Result<String, String> {
+    pruefe_passwort(&passwort)?;
     let bytes = crate::dateien::base64_dekodieren(&daten_base64)?;
-    let qpdf = qpdf_pfad()?;
-    let passwort_arg = format!("--password={passwort}");
-    let ausgabe = mit_temp_dateien(&app, &bytes, "pdf", "pdf", |ein, aus| {
-        ausfuehren(
-            &qpdf,
-            &[
-                "--decrypt",
-                &passwort_arg,
-                &ein.display().to_string(),
-                &aus.display().to_string(),
-            ],
-        )
-        .map_err(|f| {
+    let ausgabe = tauri::async_runtime::spawn_blocking(move || {
+        let args = vec!["--decrypt".to_string(), format!("--password={passwort}")];
+        qpdf_lauf(&app, &bytes, &args, "Entschlüsseln fehlgeschlagen").map_err(|f| {
             if f.contains("invalid password") {
                 "Das Passwort ist falsch.".to_string()
             } else {
-                format!("Entschlüsseln fehlgeschlagen: {f}")
+                f
             }
         })
-    })?;
+    })
+    .await
+    .map_err(|_| "Entschlüsseln abgebrochen.".to_string())??;
     Ok(crate::dateien::base64_kodieren(&ausgabe))
 }
 
 /// PDF komprimieren: Ghostscript (Bild-Downsampling, /ebook) – deutlich stärker als qpdf.
-#[tauri::command]
-pub fn pdf_komprimieren(app: tauri::AppHandle, daten_base64: String) -> Result<String, String> {
+#[tauri::command(async)]
+pub async fn pdf_komprimieren(
+    app: tauri::AppHandle,
+    daten_base64: String,
+) -> Result<String, String> {
     let bytes = crate::dateien::base64_dekodieren(&daten_base64)?;
     let gs = finde_ghostscript().ok_or_else(|| {
         "Ghostscript ist nicht installiert. Installation: `brew install ghostscript`.".to_string()
     })?;
-    let ausgabe = mit_temp_dateien(&app, &bytes, "pdf", "pdf", |ein, aus| {
+    let ausgabe = tauri::async_runtime::spawn_blocking(move || {
+        let ordner = TempOrdner::neu(&app)?;
+        let ein = ordner.schreibe("ein.pdf", &bytes)?;
+        let aus = ordner.datei("aus.pdf");
         ausfuehren(
             &gs,
             &[
@@ -189,21 +263,12 @@ pub fn pdf_komprimieren(app: tauri::AppHandle, daten_base64: String) -> Result<S
                 &ein.display().to_string(),
             ],
         )
-        .map_err(|f| format!("Komprimieren fehlgeschlagen: {f}"))
-    })?;
+        .map_err(|f| format!("Komprimieren fehlgeschlagen: {f}"))?;
+        std::fs::read(&aus).map_err(|_| "Das Werkzeug hat keine Ausgabedatei erzeugt.".to_string())
+    })
+    .await
+    .map_err(|_| "Komprimieren abgebrochen.".to_string())??;
     Ok(crate::dateien::base64_kodieren(&ausgabe))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn suchpfade_liefern_nur_existierende_dateien() {
-        // /usr/bin/true existiert auf jedem macOS – das Muster funktioniert
-        assert!(finde_in_suchpfaden("true").is_some());
-        assert!(finde_in_suchpfaden("gibt-es-sicher-nicht-xyz").is_none());
-    }
 }
 
 /// LibreOffice headless (Merkuly-Kommandozeile): frisches Profil je Aufruf, 90-s-Timeout.
@@ -215,18 +280,12 @@ fn soffice_konvertieren(
     convert_to: &str,
     ziel_endung: &str,
 ) -> Result<Vec<u8>, String> {
-    use tauri::Manager;
     let soffice = finde_soffice().ok_or_else(|| {
         "LibreOffice ist nicht installiert. Installation: `brew install --cask libreoffice` oder von libreoffice.org – danach dieses Werkzeug erneut öffnen.".to_string()
     })?;
-    let cache = app
-        .path()
-        .app_cache_dir()
-        .map_err(|_| "Cache-Ordner nicht verfügbar.".to_string())?
-        .join("werkzeuge");
-    let kennung = crate::dateien::zufalls_id();
-    let arbeitsordner = cache.join(format!("soffice-{kennung}"));
-    let profilordner = cache.join(format!("soffice-profil-{kennung}"));
+    let ordner = TempOrdner::neu(app)?;
+    let arbeitsordner = ordner.datei("arbeit");
+    let profilordner = ordner.datei("profil");
     std::fs::create_dir_all(&arbeitsordner).map_err(|f| format!("Cache nicht anlegbar: {f}"))?;
     std::fs::create_dir_all(&profilordner).map_err(|f| format!("Cache nicht anlegbar: {f}"))?;
     let eingabe_pfad = arbeitsordner.join(format!("eingabe.{eingabe_endung}"));
@@ -273,8 +332,7 @@ fn soffice_konvertieren(
         })
     })();
 
-    let _ = std::fs::remove_dir_all(&arbeitsordner);
-    let _ = std::fs::remove_dir_all(&profilordner);
+    drop(ordner); // räumt Arbeits- und Profilordner auf
     ergebnis
 }
 
@@ -346,4 +404,32 @@ pub async fn pdf_zu_pdfa(app: tauri::AppHandle, daten_base64: String) -> Result<
     .await
     .map_err(|_| "Konvertierung abgebrochen.".to_string())??;
     Ok(crate::dateien::base64_kodieren(&ausgabe))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suchpfade_liefern_nur_existierende_dateien() {
+        // /usr/bin/true existiert auf jedem macOS – das Muster funktioniert
+        assert!(finde_in_suchpfaden("true").is_some());
+        assert!(finde_in_suchpfaden("gibt-es-sicher-nicht-xyz").is_none());
+    }
+
+    #[test]
+    fn passwoerter_mit_zeilenumbruch_werden_abgelehnt() {
+        assert!(pruefe_passwort("geheim-123").is_ok());
+        assert!(pruefe_passwort("").is_err());
+        assert!(pruefe_passwort("a\nb").is_err());
+        assert!(pruefe_passwort("-startet-mit-minus").is_ok()); // in der Argumentdatei unkritisch
+    }
+
+    #[test]
+    fn zufall_hex_ist_32_zeichen_und_verschieden() {
+        let a = zufall_hex();
+        let b = zufall_hex();
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b);
+    }
 }

@@ -31,6 +31,7 @@ import {
 } from "@/app/auswertung";
 import type { GruppenZeile } from "@/db/repositories/request-log";
 import { werkzeugErgebnisSpeichern } from "@/lib/werkzeug-export";
+import { csvFeld } from "@/core/export/session-export";
 
 const usd = (wert: number) =>
   wert.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -86,10 +87,23 @@ function GruppenTabelle({
           {zeilen.map((z) => (
             <tr
               key={z.schluessel}
-              className={`border-b border-border/50 ${onZeile ? "cursor-pointer hover:bg-accent/40" : ""} ${aktiv === z.schluessel ? "bg-accent/60" : ""}`}
-              onClick={() => onZeile?.(z.schluessel)}
+              className={`border-b border-border/50 ${aktiv === z.schluessel ? "bg-accent/60" : ""}`}
             >
-              <td className="max-w-48 truncate py-1 pr-2 font-mono">{z.schluessel}</td>
+              <td className="max-w-48 truncate py-1 pr-2 font-mono">
+                {onZeile ? (
+                  <button
+                    type="button"
+                    className="w-full truncate text-left hover:underline focus-visible:underline"
+                    aria-pressed={aktiv === z.schluessel}
+                    aria-label={`Drill-down für ${z.schluessel}`}
+                    onClick={() => onZeile(z.schluessel)}
+                  >
+                    {z.schluessel}
+                  </button>
+                ) : (
+                  z.schluessel
+                )}
+              </td>
               <td className="px-2 py-1 text-right">{zahl(z.anfragen)}</td>
               <td className="px-2 py-1 text-right">{zahl(z.tokensEingabe)}</td>
               <td className="px-2 py-1 text-right">{zahl(z.tokensAusgabe)}</td>
@@ -119,9 +133,15 @@ const CHART_KONFIG = {
 
 function csvExport(zeilen: GruppenZeile[], spalte: string): Uint8Array {
   const kopf = `${spalte};Anfragen;Tokens Eingabe;Tokens Ausgabe;Tokens Cache;Kosten USD`;
-  const rumpf = zeilen.map(
-    (z) =>
-      `${z.schluessel};${z.anfragen};${z.tokensEingabe};${z.tokensAusgabe};${z.tokensCache};${z.kostenUsd.toFixed(6).replace(".", ",")}`,
+  const rumpf = zeilen.map((z) =>
+    [
+      csvFeld(z.schluessel),
+      z.anfragen,
+      z.tokensEingabe,
+      z.tokensAusgabe,
+      z.tokensCache,
+      z.kostenUsd.toFixed(6).replace(".", ","),
+    ].join(";"),
   );
   return new TextEncoder().encode("\ufeff" + [kopf, ...rumpf].join("\r\n"));
 }

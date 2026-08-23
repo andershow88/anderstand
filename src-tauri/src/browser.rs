@@ -1,5 +1,7 @@
 //! Externe Links: öffnet http(s)-URLs im macOS-Standardbrowser (`/usr/bin/open`).
-//! Die WebView selbst navigiert nie nach außen (siehe on_navigation in lib.rs).
+//! Markdown- und Quellen-Links im Webview rufen diesen Command statt zu navigieren;
+//! die CSP (tauri.conf.json) verhindert Fremdinhalte. Ein nativer Navigations-Handler
+//! ist mit dem Config-Fenster nicht verfügbar (Tauri-Builder bietet on_navigation nicht).
 
 use tauri_plugin_http::reqwest;
 

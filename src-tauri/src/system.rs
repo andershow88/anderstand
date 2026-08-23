@@ -17,8 +17,9 @@ fn datenordner(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Konsistentes Backup der SQLite-Datenbank per VACUUM INTO (funktioniert auch im WAL-Modus).
-#[tauri::command]
-pub fn backup_erstellen(app: tauri::AppHandle, ziel_pfad: String) -> Result<(), String> {
+/// Läuft auf einem Blocking-Thread, damit die UI währenddessen nicht einfriert.
+#[tauri::command(async)]
+pub async fn backup_erstellen(app: tauri::AppHandle, ziel_pfad: String) -> Result<(), String> {
     let ziel = Path::new(&ziel_pfad);
     if !ziel.is_absolute() || ziel.extension().and_then(|e| e.to_str()) != Some("db") {
         return Err("Bitte einen Zielpfad mit der Endung .db wählen.".to_string());
@@ -28,46 +29,140 @@ pub fn backup_erstellen(app: tauri::AppHandle, ziel_pfad: String) -> Result<(), 
             "Die Zieldatei existiert bereits – bitte einen neuen Namen wählen.".to_string(),
         );
     }
-    let db = app.state::<crate::db::Db>();
-    let conn =
-        db.0.lock()
-            .map_err(|_| "Datenbank blockiert.".to_string())?;
-    conn.execute("VACUUM INTO ?1", [&ziel_pfad])
-        .map_err(|f| format!("Backup fehlgeschlagen: {f}"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<crate::db::Db>();
+        let conn =
+            db.0.lock()
+                .map_err(|_| "Datenbank blockiert.".to_string())?;
+        conn.execute("VACUUM INTO ?1", [&ziel_pfad])
+            .map_err(|f| format!("Backup fehlgeschlagen: {f}"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| "Backup abgebrochen.".to_string())?
+}
+
+/// Prüft eine Backup-Datei isoliert: SQLite-Integrität, Anderstand-Schema (Tabelle
+/// `migrationen`) und dass keine unbekannte (= neuere) Migration enthalten ist.
+pub fn pruefe_backup(pfad: &Path) -> Result<(), String> {
+    use rusqlite::OpenFlags;
+    let conn = rusqlite::Connection::open_with_flags(
+        pfad,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|_| "Die Backup-Datei lässt sich nicht als SQLite-Datenbank öffnen.".to_string())?;
+    let integritaet: String = conn
+        .query_row("PRAGMA integrity_check", [], |z| z.get(0))
+        .map_err(|_| {
+            "Die Backup-Datei ist beschädigt (Integritätsprüfung fehlgeschlagen).".to_string()
+        })?;
+    if integritaet != "ok" {
+        return Err(
+            "Die Backup-Datei ist beschädigt (Integritätsprüfung fehlgeschlagen).".to_string(),
+        );
+    }
+    let hat_migrationen: bool = conn
+        .query_row(
+            "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'migrationen'",
+            [],
+            |z| z.get(0),
+        )
+        .unwrap_or(false);
+    if !hat_migrationen {
+        return Err("Das ist kein Anderstand-Backup (Migrationstabelle fehlt).".to_string());
+    }
+    let bekannt: std::collections::HashSet<&str> = crate::migrationen::MIGRATIONEN
+        .iter()
+        .map(|m| m.name)
+        .collect();
+    let mut stmt = conn
+        .prepare("SELECT name FROM migrationen")
+        .map_err(|_| "Migrationstabelle nicht lesbar.".to_string())?;
+    let namen = stmt
+        .query_map([], |z| z.get::<_, String>(0))
+        .map_err(|_| "Migrationstabelle nicht lesbar.".to_string())?;
+    for name in namen.flatten() {
+        if !bekannt.contains(name.as_str()) {
+            return Err(format!(
+                "Das Backup stammt aus einer neueren Anderstand-Version (Migration „{name}“) – bitte zuerst die App aktualisieren."
+            ));
+        }
+    }
     Ok(())
 }
 
-/// Legt die Backup-Datei als Restore-Kandidat ab und startet die App neu;
+/// Prüft die Backup-Datei, legt sie als Restore-Kandidat ab und startet die App neu;
 /// beim nächsten Start tauscht `restore_anwenden` die Datenbank VOR dem Öffnen.
-#[tauri::command]
-pub fn restore_einspielen(app: tauri::AppHandle, quell_pfad: String) -> Result<(), String> {
-    let quelle = Path::new(&quell_pfad);
-    let bytes =
-        std::fs::read(quelle).map_err(|_| "Die Backup-Datei ist nicht lesbar.".to_string())?;
-    if !bytes.starts_with(b"SQLite format 3\0") {
-        return Err("Das ist keine SQLite-Datenbank (kein Anderstand-Backup).".to_string());
-    }
+#[tauri::command(async)]
+pub async fn restore_einspielen(app: tauri::AppHandle, quell_pfad: String) -> Result<(), String> {
     let ordner = datenordner(&app)?;
-    std::fs::create_dir_all(&ordner).map_err(|f| format!("Datenordner nicht anlegbar: {f}"))?;
-    std::fs::write(ordner.join("anderstand-restore.db"), bytes)
-        .map_err(|f| format!("Restore-Datei nicht schreibbar: {f}"))?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let quelle = Path::new(&quell_pfad);
+        let bytes =
+            std::fs::read(quelle).map_err(|_| "Die Backup-Datei ist nicht lesbar.".to_string())?;
+        if !bytes.starts_with(b"SQLite format 3\0") {
+            return Err("Das ist keine SQLite-Datenbank (kein Anderstand-Backup).".to_string());
+        }
+        pruefe_backup(quelle)?;
+        std::fs::create_dir_all(&ordner).map_err(|f| format!("Datenordner nicht anlegbar: {f}"))?;
+        std::fs::write(ordner.join(RESTORE_KANDIDAT), bytes)
+            .map_err(|f| format!("Restore-Datei nicht schreibbar: {f}"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| "Restore abgebrochen.".to_string())??;
     app.restart();
 }
 
+const RESTORE_KANDIDAT: &str = "anderstand-restore.db";
+const ROLLBACK_KOPIE: &str = "anderstand-vor-restore.db";
+
 /// Beim App-Start VOR dem Öffnen der DB aufrufen: spielt einen Restore-Kandidaten ein.
-pub fn restore_anwenden(ordner: &Path) {
-    let kandidat = ordner.join("anderstand-restore.db");
+/// Die bisherige Datenbank bleibt als Rollback-Kopie liegen; liefert true, wenn getauscht wurde.
+pub fn restore_anwenden(ordner: &Path) -> bool {
+    let kandidat = ordner.join(RESTORE_KANDIDAT);
     if !kandidat.is_file() {
-        return;
+        return false;
     }
     let ziel = crate::db::datenbank_pfad(ordner);
+    if pruefe_backup(&kandidat).is_err() {
+        // Kandidat unbrauchbar (Datei nachträglich verändert?) – liegen lassen wäre eine Schleife
+        let _ = std::fs::remove_file(&kandidat);
+        return false;
+    }
     // WAL/SHM der alten DB entfernen, sonst mischt SQLite alte Journalreste hinein
     let _ = std::fs::remove_file(ziel.with_extension("db-wal"));
     let _ = std::fs::remove_file(ziel.with_extension("db-shm"));
-    if std::fs::rename(&kandidat, &ziel).is_err() {
-        // Kandidat unbrauchbar? Liegen lassen wäre eine Schleife – weg damit.
+    let rollback = ordner.join(ROLLBACK_KOPIE);
+    if ziel.exists() && std::fs::rename(&ziel, &rollback).is_err() {
         let _ = std::fs::remove_file(&kandidat);
+        return false;
     }
+    if std::fs::rename(&kandidat, &ziel).is_err() {
+        // Tausch gescheitert: alte Datenbank zurückholen
+        let _ = std::fs::rename(&rollback, &ziel);
+        let _ = std::fs::remove_file(&kandidat);
+        return false;
+    }
+    true
+}
+
+/// Startet die App nach einem Restore nicht (Öffnen/Migration scheitert): alte DB zurück.
+pub fn restore_rueckgaengig(ordner: &Path) -> bool {
+    let rollback = ordner.join(ROLLBACK_KOPIE);
+    if !rollback.is_file() {
+        return false;
+    }
+    let ziel = crate::db::datenbank_pfad(ordner);
+    let _ = std::fs::remove_file(ziel.with_extension("db-wal"));
+    let _ = std::fs::remove_file(ziel.with_extension("db-shm"));
+    let _ = std::fs::remove_file(&ziel);
+    std::fs::rename(&rollback, &ziel).is_ok()
+}
+
+/// Nach erfolgreichem Start: Rollback-Kopie entsorgen.
+pub fn rollback_kopie_entfernen(ordner: &Path) {
+    let _ = std::fs::remove_file(ordner.join(ROLLBACK_KOPIE));
 }
 
 #[derive(Serialize)]
@@ -78,35 +173,49 @@ pub struct SweepErgebnis {
 
 /// Orphan-Sweep (ADR 0008): löscht Dateien unter files/, die in keiner Tabelle
 /// mehr referenziert sind. Die Pfadliste kommt aus dem Webview (alle Repositories).
-#[tauri::command]
-pub fn verwaiste_dateien_loeschen(
+/// Symlinks werden weder verfolgt noch gelöscht – der Sweep bleibt strikt in files/.
+#[tauri::command(async)]
+pub async fn verwaiste_dateien_loeschen(
     app: tauri::AppHandle,
     referenzierte_pfade: Vec<String>,
 ) -> Result<SweepErgebnis, String> {
-    let basis = datenordner(&app)?.join("files");
-    if !basis.is_dir() {
-        return Ok(SweepErgebnis {
-            geloescht: 0,
-            behalten: 0,
-        });
-    }
-    let behalten: HashSet<PathBuf> = referenzierte_pfade
-        .iter()
-        .filter(|p| p.starts_with("files/"))
-        .map(|p| datenordner(&app).map(|o| o.join(p)))
-        .collect::<Result<_, _>>()?;
+    let datenordner = datenordner(&app)?;
+    tauri::async_runtime::spawn_blocking(move || sweep(&datenordner, &referenzierte_pfade))
+        .await
+        .map_err(|_| "Aufräumen abgebrochen.".to_string())?
+}
+
+fn sweep(datenordner: &Path, referenzierte_pfade: &[String]) -> Result<SweepErgebnis, String> {
+    let basis = datenordner.join("files");
     let mut ergebnis = SweepErgebnis {
         geloescht: 0,
         behalten: 0,
     };
-    let mut stapel = vec![basis.clone()];
+    let Ok(basis_meta) = std::fs::symlink_metadata(&basis) else {
+        return Ok(ergebnis);
+    };
+    if !basis_meta.is_dir() {
+        return Ok(ergebnis);
+    }
+    let behalten: HashSet<PathBuf> = referenzierte_pfade
+        .iter()
+        .filter(|p| p.starts_with("files/") && !p.contains(".."))
+        .map(|p| datenordner.join(p))
+        .collect();
+    let mut stapel = vec![basis];
     while let Some(ordner) = stapel.pop() {
         let Ok(eintraege) = std::fs::read_dir(&ordner) else {
             continue;
         };
         for eintrag in eintraege.flatten() {
             let pfad = eintrag.path();
-            if pfad.is_dir() {
+            let Ok(meta) = std::fs::symlink_metadata(&pfad) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue; // nie über Symlinks hinaus – weder folgen noch löschen
+            }
+            if meta.is_dir() {
                 stapel.push(pfad);
             } else if behalten.contains(&pfad) {
                 ergebnis.behalten += 1;
@@ -116,6 +225,78 @@ pub fn verwaiste_dateien_loeschen(
         }
     }
     Ok(ergebnis)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_ordner(name: &str) -> PathBuf {
+        let p =
+            std::env::temp_dir().join(format!("anderstand-sweep-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(p.join("files/2026/08")).unwrap();
+        p
+    }
+
+    #[test]
+    fn sweep_loescht_nur_unreferenzierte_dateien_und_folgt_keinen_symlinks() {
+        let ordner = temp_ordner("a");
+        std::fs::write(ordner.join("files/2026/08/bleibt.png"), b"x").unwrap();
+        std::fs::write(ordner.join("files/2026/08/weg.png"), b"x").unwrap();
+        // Symlink auf eine Datei AUSSERHALB von files/ – darf nicht gelöscht werden
+        let extern_datei = ordner.join("wichtig.txt");
+        std::fs::write(&extern_datei, b"wichtig").unwrap();
+        std::os::unix::fs::symlink(&extern_datei, ordner.join("files/2026/08/link.txt")).unwrap();
+        // Symlink auf einen Ordner außerhalb – darf nicht durchlaufen werden
+        let extern_ordner = ordner.join("extern");
+        std::fs::create_dir_all(&extern_ordner).unwrap();
+        std::fs::write(extern_ordner.join("geheim.txt"), b"g").unwrap();
+        std::os::unix::fs::symlink(&extern_ordner, ordner.join("files/2026/08/ordnerlink"))
+            .unwrap();
+
+        let ergebnis = sweep(&ordner, &["files/2026/08/bleibt.png".to_string()]).unwrap();
+        assert_eq!(ergebnis.behalten, 1);
+        assert_eq!(ergebnis.geloescht, 1);
+        assert!(ordner.join("files/2026/08/bleibt.png").exists());
+        assert!(!ordner.join("files/2026/08/weg.png").exists());
+        assert!(extern_datei.exists());
+        assert!(extern_ordner.join("geheim.txt").exists());
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    #[test]
+    fn pruefe_backup_lehnt_fremde_und_kaputte_dateien_ab() {
+        let ordner = temp_ordner("b");
+        let kaputt = ordner.join("kaputt.db");
+        std::fs::write(&kaputt, b"SQLite format 3\0 nicht wirklich").unwrap();
+        assert!(pruefe_backup(&kaputt).is_err());
+        // Gültige SQLite-DB ohne Anderstand-Schema
+        let fremd = ordner.join("fremd.db");
+        let conn = rusqlite::Connection::open(&fremd).unwrap();
+        conn.execute("CREATE TABLE x (id INTEGER)", []).unwrap();
+        drop(conn);
+        assert!(pruefe_backup(&fremd)
+            .unwrap_err()
+            .contains("Migrationstabelle"));
+        // Echte Anderstand-DB (alle Migrationen) wird akzeptiert
+        let echt = ordner.join("echt.db");
+        let mut conn = rusqlite::Connection::open(&echt).unwrap();
+        crate::db::einrichten(&conn).unwrap();
+        crate::migrationen::migrieren(&mut conn).unwrap();
+        drop(conn);
+        assert!(pruefe_backup(&echt).is_ok());
+        // Unbekannte (neuere) Migration wird abgelehnt
+        let conn = rusqlite::Connection::open(&echt).unwrap();
+        conn.execute(
+            "INSERT INTO migrationen (name, angewandt_am) VALUES ('9999_zukunft', 0)",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        assert!(pruefe_backup(&echt).unwrap_err().contains("neueren"));
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
 }
 
 #[derive(Serialize)]

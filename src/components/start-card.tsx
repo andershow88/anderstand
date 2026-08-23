@@ -56,7 +56,8 @@ export function StartCard() {
 
   function wirklichStarten(zielId: ZielId, text: string) {
     setWarnung(null);
-    ersteAktion(zielId, text.trim());
+    // Ziele ohne Eingabe (Werkzeuge) hinterlassen keinen Entwurf, den ein anderer Screen aufliest
+    ersteAktion(zielId, zielNachId(zielId).eingabeNoetig ? text.trim() : "");
     void navigate({ to: modulNachId(zielNachId(zielId).modul).pfad });
   }
 

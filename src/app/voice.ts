@@ -7,6 +7,7 @@ import { appDatenbank, appSettings } from "./datenbank";
 import { requestLogRepository } from "./ki";
 import { anhangLesen, anhangLoeschen, dateiSpeichern } from "@/lib/anhaenge";
 import { kuerzeAmSatzende, markdownZuKlartext } from "@/core/voice/klartext";
+import { audioMimeAusName } from "@/core/voice/audio-mime";
 import { SoundtrackAutomat, type SoundtrackKonfig } from "@/core/voice/soundtrack";
 import { AzureSpeechTts, ElevenLabsTts, FishAudioTts, type VoiceProvider } from "@/core/voice/tts";
 import { VoicesRepository } from "@/db/repositories/voices";
@@ -201,7 +202,9 @@ export async function vorlesen(kennung: string, markdown: string): Promise<void>
     let konfig: SoundtrackKonfig | null = null;
     if (lied) {
       const bytes = await anhangLesen(lied.pfad);
-      soundtrackUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "audio/mpeg" }));
+      soundtrackUrl = URL.createObjectURL(
+        new Blob([bytes as BlobPart], { type: audioMimeAusName(lied.pfad) }),
+      );
       konfig = {
         url: soundtrackUrl,
         lautstaerke: lied.lautstaerke,
@@ -244,14 +247,20 @@ export async function stimmeKlonen(
     throw fehler;
   });
   await logVoice(providerId, "klonen", true, Date.now() - start);
-  // Sample unter files/ aufbewahren – Grundlage für „Kopieren" zum anderen Anbieter
-  const pfad = await dateiSpeichern(datei.name, datei.bytes);
-  await voicesRepository().anlegen({
-    name,
-    provider: providerId,
-    externeVoiceId: externeId,
-    samplePfad: pfad,
-  });
+  try {
+    // Sample unter files/ aufbewahren – Grundlage für „Kopieren" zum anderen Anbieter
+    const pfad = await dateiSpeichern(datei.name, datei.bytes);
+    await voicesRepository().anlegen({
+      name,
+      provider: providerId,
+      externeVoiceId: externeId,
+      samplePfad: pfad,
+    });
+  } catch (fehler) {
+    // Scheitert die lokale Ablage, darf beim Anbieter keine bezahlte Waise zurückbleiben
+    await provider.loeschen?.(externeId).catch(() => {});
+    throw fehler;
+  }
   await queryClient.invalidateQueries({ queryKey: STIMMEN_KEY });
 }
 
@@ -270,7 +279,7 @@ export async function stimmeKopieren(
   const dateiname = stimme.samplePfad.split("/").pop() ?? "sample.mp3";
   await stimmeKlonen(queryClient, zielProviderId, stimme.name, {
     name: dateiname,
-    mime: "audio/mpeg",
+    mime: audioMimeAusName(dateiname),
     bytes,
   });
 }
@@ -285,10 +294,11 @@ export async function stimmeLoeschen(
   if (provider.loeschen && !stimme.istSystem) {
     await provider.loeschen(stimme.externeVoiceId);
   }
-  if (stimme.samplePfad) await anhangLoeschen(stimme.samplePfad).catch(() => {});
   const lied = await voicesRepository().soundtrackFuer(stimmeId);
-  if (lied) await anhangLoeschen(lied.pfad).catch(() => {});
+  // Erst die DB, dann die Dateien – Dateifehler hinterlassen höchstens Waisen für den Sweep
   await voicesRepository().loeschen(stimmeId);
+  if (stimme.samplePfad) await anhangLoeschen(stimme.samplePfad).catch(() => {});
+  if (lied) await anhangLoeschen(lied.pfad).catch(() => {});
   // Standardstimme zurücksetzen, falls sie gerade gelöscht wurde
   const standard = await appSettings()
     .get(STANDARD_STIMME_KEY)
@@ -310,4 +320,38 @@ export async function diktatToken(): Promise<{ token: string; region: string }> 
     await logVoice("azure-speech", "diktat", false, Date.now() - start);
     throw fehler instanceof Error ? fehler : new Error(String(fehler));
   }
+}
+
+// ---- Hintergrundmusik (6.4) ----
+
+/** Lied setzen/ersetzen: alte Datei geht mit, damit keine Waisen unter files/ bleiben. */
+export async function soundtrackSpeichern(
+  queryClient: import("@tanstack/react-query").QueryClient,
+  voiceId: number,
+  datei: { name: string; bytes: Uint8Array } | null,
+  lautstaerke: number,
+  startModus: "stimme" | "klick",
+): Promise<void> {
+  const repo = voicesRepository();
+  if (datei) {
+    const vorher = await repo.soundtrackFuer(voiceId);
+    const pfad = await dateiSpeichern(datei.name, datei.bytes);
+    await repo.soundtrackSetzen(voiceId, { pfad, lautstaerke, startModus });
+    if (vorher && vorher.pfad !== pfad) await anhangLoeschen(vorher.pfad).catch(() => {});
+  } else {
+    await repo.soundtrackEinstellungen(voiceId, lautstaerke, startModus);
+  }
+  await queryClient.invalidateQueries({ queryKey: STIMMEN_KEY });
+}
+
+export async function soundtrackEntfernen(
+  queryClient: import("@tanstack/react-query").QueryClient,
+  voiceId: number,
+): Promise<void> {
+  const repo = voicesRepository();
+  const lied = await repo.soundtrackFuer(voiceId);
+  if (!lied) return;
+  await repo.soundtrackEntfernen(voiceId);
+  await anhangLoeschen(lied.pfad).catch(() => {});
+  await queryClient.invalidateQueries({ queryKey: STIMMEN_KEY });
 }

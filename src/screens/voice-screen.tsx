@@ -26,6 +26,8 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  soundtrackEntfernen,
+  soundtrackSpeichern,
   stimmeKlonen,
   stimmeKopieren,
   stimmeLoeschen,
@@ -34,9 +36,19 @@ import {
   useStandardStimmeSetzen,
   useStimmen,
   voicesRepository,
-  STIMMEN_KEY,
 } from "@/app/voice";
-import { anhangLesen, dateiSpeichern } from "@/lib/anhaenge";
+import { anhangLesen } from "@/lib/anhaenge";
+import { audioMimeAusName } from "@/core/voice/audio-mime";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { werkzeugErgebnisSpeichern } from "@/lib/werkzeug-export";
 import type { VoiceRow } from "@/db/schema";
 
@@ -59,9 +71,9 @@ function useProbe() {
     url.current = null;
     setSpielt(null);
   }
-  async function abspielen(kennung: number, bytes: Uint8Array) {
+  async function abspielen(kennung: number, bytes: Uint8Array, mime = "audio/mpeg") {
     stopp();
-    url.current = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "audio/mpeg" }));
+    url.current = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
     audio.current = new Audio(url.current);
     audio.current.onended = stopp;
     setSpielt(kennung);
@@ -83,6 +95,7 @@ export function VoiceScreen() {
   const [beschaeftigt, setBeschaeftigt] = useState(false);
   const klonWahl = useRef<HTMLInputElement>(null);
 
+  const [loeschenVon, setLoeschenVon] = useState<VoiceRow | null>(null);
   const [vertonText, setVertonText] = useState("");
   const [vertonStimme, setVertonStimme] = useState<string>("");
 
@@ -197,9 +210,7 @@ export function VoiceScreen() {
                     size="icon-sm"
                     aria-label={`${stimme.name} löschen`}
                     disabled={beschaeftigt}
-                    onClick={() =>
-                      void lauf(() => stimmeLoeschen(queryClient, stimme.id), "Stimme gelöscht.")
-                    }
+                    onClick={() => setLoeschenVon(stimme)}
                   >
                     <Trash2Icon />
                   </Button>
@@ -262,7 +273,7 @@ export function VoiceScreen() {
                 void lauf(async () => {
                   await stimmeKlonen(queryClient, klonProvider, klonName.trim(), {
                     name: klonDatei!.name,
-                    mime: "audio/mpeg",
+                    mime: audioMimeAusName(klonDatei!.name),
                     bytes: klonDatei!.bytes,
                   });
                   setKlonName("");
@@ -395,30 +406,30 @@ export function VoiceScreen() {
                 disabled={!soundtrackStimme || beschaeftigt}
                 onClick={() =>
                   void lauf(async () => {
-                    const voiceId = Number(soundtrackStimme);
-                    if (soundtrackDatei) {
-                      const pfad = await dateiSpeichern(
-                        soundtrackDatei.name,
-                        soundtrackDatei.bytes,
-                      );
-                      await voicesRepository().soundtrackSetzen(voiceId, {
-                        pfad,
-                        lautstaerke,
-                        startModus,
-                      });
-                    } else {
-                      await voicesRepository().soundtrackEinstellungen(
-                        voiceId,
-                        lautstaerke,
-                        startModus,
-                      );
-                    }
+                    await soundtrackSpeichern(
+                      queryClient,
+                      Number(soundtrackStimme),
+                      soundtrackDatei,
+                      lautstaerke,
+                      startModus,
+                    );
                     setSoundtrackDatei(null);
-                    await queryClient.invalidateQueries({ queryKey: STIMMEN_KEY });
                   }, "Hintergrundmusik gespeichert.")
                 }
               >
                 Speichern
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={!soundtrackStimme || beschaeftigt}
+                onClick={() =>
+                  void lauf(
+                    () => soundtrackEntfernen(queryClient, Number(soundtrackStimme)),
+                    "Hintergrundmusik entfernt.",
+                  )
+                }
+              >
+                Musik entfernen
               </Button>
               <Button
                 variant="ghost"
@@ -429,7 +440,7 @@ export function VoiceScreen() {
                     const lied = await voicesRepository().soundtrackFuer(voiceId);
                     if (!lied) throw new Error("Für diese Stimme ist kein Lied hinterlegt.");
                     const bytes = await anhangLesen(lied.pfad);
-                    await probe.abspielen(-voiceId, bytes);
+                    await probe.abspielen(-voiceId, bytes, audioMimeAusName(lied.pfad));
                   })
                 }
               >
@@ -449,6 +460,32 @@ export function VoiceScreen() {
           </CardContent>
         </Card>
       </div>
+
+      <AlertDialog open={loeschenVon !== null} onOpenChange={(o) => !o && setLoeschenVon(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Stimme löschen?</AlertDialogTitle>
+            <AlertDialogDescription>
+              „{loeschenVon?.name}“ wird beim Anbieter und lokal endgültig gelöscht – samt Sample
+              und Hintergrundmusik. Das lässt sich nicht rückgängig machen.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Abbrechen</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const stimme = loeschenVon;
+                setLoeschenVon(null);
+                if (stimme) {
+                  void lauf(() => stimmeLoeschen(queryClient, stimme.id), "Stimme gelöscht.");
+                }
+              }}
+            >
+              Löschen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

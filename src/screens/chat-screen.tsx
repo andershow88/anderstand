@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+
 import { Composer } from "@/components/chat/composer";
 import { NachrichtenListe } from "@/components/chat/nachrichten-liste";
 import { useChatStore } from "@/app/chat-store";
 import { sendeNachricht } from "@/app/chat-service";
-import { useShellStore } from "@/app/shell-store";
+import { useEntwurfEinmal } from "@/app/session-route";
 import { useNachrichten } from "@/app/verlaeufe";
 
 const route = getRouteApi("/chat");
@@ -21,10 +21,6 @@ export function ChatScreen() {
   const laufend = useChatStore((s) => s.laufend);
   const fehler = useChatStore((s) => s.fehler);
   const setFehler = useChatStore((s) => s.setFehler);
-
-  const entwurf = useShellStore((s) => s.entwurf);
-  const setEntwurf = useShellStore((s) => s.setEntwurf);
-  const entwurfGesendet = useRef(false);
 
   async function senden(
     text: string,
@@ -52,15 +48,9 @@ export function ChatScreen() {
   }
 
   // Entwurf von der Start-Eingabekarte automatisch absenden (erste Aktion)
-  useEffect(() => {
-    if (sessionId === null && entwurf.trim() && !entwurfGesendet.current && !laufend) {
-      entwurfGesendet.current = true;
-      const text = entwurf;
-      setEntwurf("");
-      senden(text).catch(() => {}); // Fehler zeigt das Banner über setFehler
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- bewusst nur beim ersten Rendern
-  }, []);
+  useEntwurfEinmal(sessionId, (text) => {
+    if (!laufend) senden(text).catch(() => {}); // Fehler zeigt das Banner über setFehler
+  });
 
   const streamingHier = laufend !== null && laufend.sessionId === sessionId;
 

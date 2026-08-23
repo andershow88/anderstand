@@ -6,6 +6,16 @@ import { ProviderBadge } from "@/components/provider-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -15,6 +25,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useBildAusfuehren, useBildLoeschen, useGalerie } from "@/app/bildstudio";
 import { useModelle } from "@/app/modelle";
+import { useEntwurfEinmal } from "@/app/session-route";
 import { bildVorbereiten } from "@/lib/anhaenge";
 import { anhangLesen } from "@/lib/anhaenge";
 import { bytesZuBase64 } from "@/core/anhaenge/bilder";
@@ -30,6 +41,7 @@ const QUALITAETEN: BildQualitaet[] = ["auto", "low", "medium", "high"];
 
 function GalerieKachel({ bild }: { bild: BildRow }) {
   const loeschen = useBildLoeschen();
+  const [loeschenOffen, setLoeschenOffen] = useState(false);
   const daten = useQuery({
     queryKey: ["galerie-bild", bild.id],
     queryFn: async () => bytesZuBase64(await anhangLesen(bild.pfad)),
@@ -59,7 +71,7 @@ function GalerieKachel({ bild }: { bild: BildRow }) {
           <ImageIcon />
         </div>
       )}
-      <figcaption className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-background/85 px-2 py-1 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
+      <figcaption className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-background/85 px-2 py-1 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
         <span className="min-w-0 flex-1 truncate text-xs" title={bild.prompt}>
           {bild.prompt}
         </span>
@@ -76,11 +88,25 @@ function GalerieKachel({ bild }: { bild: BildRow }) {
           variant="ghost"
           size="icon-xs"
           aria-label="Bild aus Galerie löschen"
-          onClick={() => loeschen.mutate(bild.id)}
+          onClick={() => setLoeschenOffen(true)}
         >
           <Trash2Icon />
         </Button>
       </figcaption>
+      <AlertDialog open={loeschenOffen} onOpenChange={setLoeschenOffen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Bild löschen?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Das Bild wird aus der Galerie und von der Platte entfernt.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Abbrechen</AlertDialogCancel>
+            <AlertDialogAction onClick={() => loeschen.mutate(bild.id)}>Löschen</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </figure>
   );
 }
@@ -99,6 +125,9 @@ export function BildstudioScreen() {
 
   const bildModelle = (modelle.data ?? []).filter((m) => m.typ === "bild" && m.aktiv);
   const modell = bildModelle.find((m) => m.id === modellId) ?? bildModelle[0];
+
+  // Start-Karte: Beschreibung vorbefüllen – Erzeugen kostet Geld und bleibt ein Klick
+  useEntwurfEinmal(null, setPrompt);
 
   async function los() {
     if (!modell || !prompt.trim()) return;

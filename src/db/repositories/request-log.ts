@@ -31,7 +31,7 @@ export interface AuswertungKpis {
 }
 
 export interface TagesZeile {
-  /** JJJJ-MM-TT (lokale Zeitzone der SQLite-Funktion: UTC – konsistent für Trends). */
+  /** JJJJ-MM-TT in lokaler Zeit – wie das Monatsbudget und die übrige UI. */
   tag: string;
   anfragen: number;
   tokens: number;
@@ -72,7 +72,7 @@ export class AuswertungRepository {
   async proTag(tage: number): Promise<TagesZeile[]> {
     const vonMs = Date.now() - tage * 24 * 60 * 60 * 1000;
     const zeilen = await this.db.all<[string, number, number, number]>(
-      sql.raw(`SELECT date(zeitpunkt / 1000, 'unixepoch') AS tag,
+      sql.raw(`SELECT date(zeitpunkt / 1000, 'unixepoch', 'localtime') AS tag,
               COUNT(*),
               COALESCE(SUM(tokens_eingabe), 0) + COALESCE(SUM(tokens_ausgabe), 0),
               COALESCE(SUM(preis_usd), 0)

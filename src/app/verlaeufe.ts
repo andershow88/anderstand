@@ -48,10 +48,11 @@ export function useVerlaufLoeschen() {
       const laufend = useChatStore.getState().laufend;
       if (laufend?.sessionId === id) laufend.abbrechen();
       const repo = sessionsRepository();
-      // Anhangsdateien unter files/ mitlöschen – die DB-Cascade entfernt nur die Metadaten
+      // Erst die DB, dann die Dateien unter files/ (Cascade entfernt nur Metadaten) –
+      // Dateifehler hinterlassen höchstens Waisen für den Orphan-Sweep
       const pfade = await repo.anhangPfade(id);
-      await Promise.all(pfade.map((pfad) => anhangLoeschen(pfad).catch(() => {})));
       await repo.loeschen(id);
+      await Promise.all(pfade.map((pfad) => anhangLoeschen(pfad).catch(() => {})));
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: VERLAEUFE_KEY }),
     onError: () => toast.error("Verlauf konnte nicht gelöscht werden."),

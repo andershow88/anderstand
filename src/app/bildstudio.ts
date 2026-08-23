@@ -116,8 +116,8 @@ export function useBildLoeschen() {
     mutationFn: async (id: number) => {
       // Bilddatei unter files/ mitlöschen – die DB hält nur Metadaten
       const bild = (await bilderRepository().galerie()).find((b) => b.id === id);
-      if (bild) await anhangLoeschen(bild.pfad).catch(() => {});
       await bilderRepository().loeschen(id);
+      if (bild) await anhangLoeschen(bild.pfad).catch(() => {});
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: GALERIE_KEY }),
   });

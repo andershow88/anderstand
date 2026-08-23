@@ -1,15 +1,15 @@
 // Witz des Tages (3.3): eigener Kanal mit Streaming – Thema rein, Witz raus, Folgerunden möglich.
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { Composer } from "@/components/chat/composer";
 import { NachrichtenListe } from "@/components/chat/nachrichten-liste";
 import { sendeNachricht } from "@/app/chat-service";
 import { useChatStore } from "@/app/chat-store";
+import { useEntwurfEinmal, useSessionRoute } from "@/app/session-route";
 import { useNachrichten } from "@/app/verlaeufe";
 
 export function WitzScreen() {
   const queryClient = useQueryClient();
-  const [sessionId, setSessionId] = useState<number | null>(null);
+  const { sessionId, setSessionId } = useSessionRoute();
   const nachrichten = useNachrichten(sessionId);
   const laufend = useChatStore((s) => s.laufend);
   const fehler = useChatStore((s) => s.fehler);
@@ -32,6 +32,11 @@ export function WitzScreen() {
     );
     setSessionId(ergebnis.sessionId);
   }
+
+  // Thema von der Start-Karte direkt als ersten Witz anfordern
+  useEntwurfEinmal(sessionId, (thema) => {
+    if (!laufend) senden(thema).catch(() => {});
+  });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

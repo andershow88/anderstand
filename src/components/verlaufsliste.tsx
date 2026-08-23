@@ -41,7 +41,7 @@ import { useVerlaeufe, useVerlaufLoeschen, useVerlaufUmbenennen } from "@/app/ve
 import { gruppiere } from "@/core/chat/verlaufsgruppen";
 import { toast } from "sonner";
 import { sessionExportieren } from "@/lib/export";
-import type { ModulId } from "@/core/shell/module";
+import { modulNachId, type ModulId } from "@/core/shell/module";
 import type { SessionRow } from "@/db/schema";
 
 /** Kanal → Modul (für Icon und Navigationsziel). */
@@ -68,18 +68,14 @@ export function VerlaufsListe() {
   const [neuerTitel, setNeuerTitel] = useState("");
   const [loeschenVon, setLoeschenVon] = useState<SessionRow | null>(null);
 
+  /** Route je Kanal – alle Session-Screens lesen ?session aus der Route. */
+  function pfadFuer(session: SessionRow): string {
+    return modulNachId(KANAL_MODUL[session.kanal] ?? "chat").pfad;
+  }
+
   function oeffnen(session: SessionRow) {
     zeigeSidebar();
-    const modul = KANAL_MODUL[session.kanal] ?? "chat";
-    if (session.kanal === "chat") {
-      void navigate({ to: "/chat", search: { session: session.id } });
-    } else if (session.kanal === "wissensbasis") {
-      // Wissensbasis-Verläufe können fortgesetzt werden (Folgefrage-Boost braucht die Session)
-      useShellStore.getState().setWissensbasisSession(session.id);
-      void navigate({ to: "/wissensbasis" as "/chat" });
-    } else {
-      void navigate({ to: `/${modul === "dokumente" ? "dokumente" : modul}` as "/chat" });
-    }
+    void navigate({ to: pfadFuer(session) as "/chat", search: { session: session.id } });
   }
 
   const gruppen = gruppiere(verlaeufe.data ?? [], (s) => s.aktualisiertAm, new Date());
@@ -103,7 +99,7 @@ export function VerlaufsListe() {
             <SidebarMenu>
               {eintraege.map((session) => {
                 const Icon = MODUL_ICONS[KANAL_MODUL[session.kanal] ?? "chat"];
-                const aktiv = pfad === "/chat" && suchParameter.session === session.id;
+                const aktiv = pfad === pfadFuer(session) && suchParameter.session === session.id;
                 return (
                   <SidebarMenuItem key={session.id}>
                     <ContextMenu>

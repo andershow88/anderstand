@@ -14,7 +14,7 @@ import { JOBS_KEY, jobAbbruchFreigeben, jobsRepository, registriereJobAbbruch } 
 import { toast } from "sonner";
 import { anhangLoeschen, anhangLesen, dateiSpeichern } from "@/lib/anhaenge";
 import { jobBenachrichtigung } from "@/lib/benachrichtigung";
-import { extrahiereText } from "@/core/dokumente/extraktion";
+import { extrahiereText, type ExtraktionsErgebnis } from "@/core/dokumente/extraktion";
 import { chunken, schaetzeSeite } from "@/core/rag/chunker";
 import {
   AzureEmbeddings,
@@ -34,7 +34,7 @@ import {
 } from "@/core/rag/dialog";
 import type { ChatNachricht } from "@/core/provider/chat";
 import { ChunksRepository, DokumenteRepository } from "@/db/repositories/dokumente";
-import type { ModelRow } from "@/db/schema";
+import type { DocumentRow, ModelRow } from "@/db/schema";
 
 /** Ganze Dokumente indexieren: großzügiger Cap statt des Prompt-Caps der Dokumente-Seite. */
 const MAX_INDEX_ZEICHEN = 2_000_000;
@@ -163,21 +163,42 @@ export async function dokumentHinzufuegen(
     pfad,
   });
   await invalidieren(queryClient);
-  void indexieren(queryClient, dokumentId);
+  // Extrakt der Validierung wiederverwenden – große PDFs nicht zweimal parsen
+  indexieren(queryClient, dokumentId, probe).catch((fehler: unknown) => {
+    toast.error(fehler instanceof Error ? fehler.message : "Indexierung konnte nicht starten.");
+  });
   return dokumentId;
 }
 
 /** Startet die (Re-)Indexierung als abbrechbaren Job; läuft asynchron weiter. */
-export async function indexieren(queryClient: QueryClient, dokumentId: number): Promise<void> {
-  const dokumente = dokumenteRepository();
-  const chunksRepo = chunksRepository();
-  const jobs = jobsRepository();
-  const dokument = await dokumente.nachId(dokumentId);
+export async function indexieren(
+  queryClient: QueryClient,
+  dokumentId: number,
+  vorabExtrakt?: ExtraktionsErgebnis,
+): Promise<void> {
+  const dokument = await dokumenteRepository().nachId(dokumentId);
   if (!dokument) throw new Error("Dokument nicht gefunden.");
   if (laufendeIndexLaeufe.has(dokumentId)) {
     throw new Error("Für dieses Dokument läuft bereits eine Indexierung.");
   }
   laufendeIndexLaeufe.add(dokumentId);
+  try {
+    await indexLauf(queryClient, dokumentId, dokument, vorabExtrakt);
+  } finally {
+    // Guard IMMER freigeben – sonst bliebe das Dokument bis zum Neustart „in Arbeit"
+    laufendeIndexLaeufe.delete(dokumentId);
+  }
+}
+
+async function indexLauf(
+  queryClient: QueryClient,
+  dokumentId: number,
+  dokument: DocumentRow,
+  vorabExtrakt: ExtraktionsErgebnis | undefined,
+): Promise<void> {
+  const dokumente = dokumenteRepository();
+  const chunksRepo = chunksRepository();
+  const jobs = jobsRepository();
 
   // Während des Laufs raus aus der Suche – halb ersetzte Bestände wären irreführend
   await dokumente.setzeIndexierung(dokumentId);
@@ -197,8 +218,13 @@ export async function indexieren(queryClient: QueryClient, dokumentId: number): 
     providerId = modell.provider;
     const provider = embeddingProviderFuer(modell.provider);
 
-    const bytes = await anhangLesen(dokument.pfad);
-    const extrakt = await extrahiereText(dokument.dateiname, bytes, MAX_INDEX_ZEICHEN);
+    const extrakt =
+      vorabExtrakt ??
+      (await extrahiereText(
+        dokument.dateiname,
+        await anhangLesen(dokument.pfad),
+        MAX_INDEX_ZEICHEN,
+      ));
     const teile = chunken(extrakt.text);
     if (teile.length === 0) throw new Error("Das Dokument enthält keinen extrahierbaren Text.");
 
@@ -258,7 +284,6 @@ export async function indexieren(queryClient: QueryClient, dokumentId: number): 
       await logEmbedding(providerId, modellName, false, tokensSumme, Date.now() - start);
     }
   } finally {
-    laufendeIndexLaeufe.delete(dokumentId);
     jobAbbruchFreigeben(jobId);
     await invalidieren(queryClient);
   }
@@ -271,8 +296,10 @@ export async function dokumentLoeschen(
 ): Promise<void> {
   const dokument = await dokumenteRepository().nachId(dokumentId);
   if (!dokument) return;
-  await anhangLoeschen(dokument.pfad).catch(() => {});
+  // Erst die DB (sichtbarer Zustand), dann die Datei – ein Dateifehler hinterlässt
+  // höchstens eine Waise für den Orphan-Sweep, nie einen kaputten Eintrag
   await dokumenteRepository().loeschen(dokumentId);
+  await anhangLoeschen(dokument.pfad).catch(() => {});
   await invalidieren(queryClient);
 }
 

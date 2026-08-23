@@ -10,6 +10,7 @@ import {
 import { toast } from "sonner";
 import { diktatStarten, type DiktatSitzung } from "@/lib/diktat";
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -149,6 +150,8 @@ export function Composer({
   }
 
   async function wirklichSenden() {
+    // Laufendes Diktat darf nicht in die geleerte Eingabe nachlaufen
+    await diktatBeenden();
     const inhalt = text.trim();
     const mitgeben = websucheAktiv ? [] : bilder;
     setWarnung(null);
@@ -178,12 +181,26 @@ export function Composer({
     void wirklichSenden();
   }
 
-  async function diktatUmschalten() {
-    if (diktatSitzung.current) {
+  /** Diktat idempotent beenden – Mikrofon nie über die Eingabe hinaus offen lassen. */
+  async function diktatBeenden() {
+    const sitzung = diktatSitzung.current;
+    diktatSitzung.current = null;
+    setDiktatAktiv(false);
+    if (sitzung) await sitzung.stopp();
+  }
+
+  // Screen-Wechsel während des Diktats: Erkennung und Mikrofon freigeben
+  useEffect(() => {
+    return () => {
       const sitzung = diktatSitzung.current;
       diktatSitzung.current = null;
-      setDiktatAktiv(false);
-      await sitzung.stopp();
+      if (sitzung) void sitzung.stopp();
+    };
+  }, []);
+
+  async function diktatUmschalten() {
+    if (diktatSitzung.current) {
+      await diktatBeenden();
       return;
     }
     try {

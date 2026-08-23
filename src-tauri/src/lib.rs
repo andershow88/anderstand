@@ -36,11 +36,29 @@ pub fn run() {
         .setup(|app| {
             db::registriere_vec_erweiterung();
             let ordner = app.path().data_dir()?.join(DATENORDNER);
-            // Restore-Kandidat aus 7.2 VOR dem Öffnen einspielen
-            system::restore_anwenden(&ordner);
+            extern_werkzeuge::werkzeug_cache_aufraeumen(app.handle());
+            // Restore-Kandidat aus 7.2 VOR dem Öffnen einspielen; scheitert das Öffnen/Migrieren
+            // danach, kommt die alte Datenbank zurück (Rollback-Kopie).
+            let restauriert = system::restore_anwenden(&ordner);
             let pfad = db::datenbank_pfad(&ordner);
-            let mut conn = db::oeffnen(&pfad)?;
-            let neu = migrationen::migrieren(&mut conn)?;
+            let (conn, neu) =
+                match db::oeffnen(&pfad)
+                    .map_err(std::io::Error::other)
+                    .and_then(|mut c| {
+                        migrationen::migrieren(&mut c)
+                            .map(|n| (c, n))
+                            .map_err(std::io::Error::other)
+                    }) {
+                    Ok(paar) => paar,
+                    Err(fehler) if restauriert && system::restore_rueckgaengig(&ordner) => {
+                        eprintln!("Restore zurückgerollt: {fehler}");
+                        let mut c = db::oeffnen(&pfad)?;
+                        let n = migrationen::migrieren(&mut c)?;
+                        (c, n)
+                    }
+                    Err(fehler) => return Err(fehler.into()),
+                };
+            system::rollback_kopie_entfernen(&ordner);
             if cfg!(debug_assertions) {
                 eprintln!(
                     "Datenbank: {} ({neu} Migration(en) neu angewandt)",

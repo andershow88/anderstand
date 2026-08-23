@@ -7,35 +7,44 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
 import { MODULE } from "@/core/shell/module";
-import { ChatScreen } from "@/screens/chat-screen";
-import { BildstudioScreen } from "@/screens/bildstudio-screen";
-import { DokumenteScreen } from "@/screens/dokumente-screen";
-import { EinstellungenScreen } from "@/screens/einstellungen-screen";
-import { UrlScreen } from "@/screens/url-screen";
-import { WitzScreen } from "@/screens/witz-screen";
 import { ModulPlatzhalter } from "@/screens/modul-platzhalter";
-import { WissensbasisScreen } from "@/screens/wissensbasis-screen";
-import { WerkzeugeScreen } from "@/screens/werkzeuge-screen";
-import { AuswertungScreen } from "@/screens/auswertung-screen";
-import { VoiceScreen } from "@/screens/voice-screen";
-import { MailScreen } from "@/screens/mail-screen";
-import { HandelsregisterScreen } from "@/screens/handelsregister-screen";
-import { SystemScreen } from "@/screens/system-screen";
 import { StartScreen } from "@/screens/start-screen";
+import {
+  AuswertungScreen,
+  BildstudioScreen,
+  ChatScreen,
+  DokumenteScreen,
+  EinstellungenScreen,
+  HandelsregisterScreen,
+  MailScreen,
+  ScreenRahmen,
+  SystemScreen,
+  UrlScreen,
+  VoiceScreen,
+  WerkzeugeScreen,
+  WissensbasisScreen,
+  WitzScreen,
+} from "./screen-rahmen";
 
 const wurzel = createRootRoute({ component: AppShell });
 
 const startRoute = createRoute({ getParentRoute: () => wurzel, path: "/", component: StartScreen });
 
-/** Chat mit optionaler Session im Suchparameter (?session=<id>). */
+/** Optionale Session im Suchparameter (?session=<id>) – auf allen Modul-Routen gleich. */
+function sessionSuche(roh: Record<string, unknown>): { session?: number } {
+  const wert = Number(roh.session);
+  return Number.isInteger(wert) && wert > 0 ? { session: wert } : {};
+}
+
 const chatRoute = createRoute({
   getParentRoute: () => wurzel,
   path: "/chat",
-  component: ChatScreen,
-  validateSearch: (roh: Record<string, unknown>): { session?: number } => {
-    const wert = Number(roh.session);
-    return Number.isInteger(wert) && wert > 0 ? { session: wert } : {};
-  },
+  component: () => (
+    <ScreenRahmen>
+      <ChatScreen />
+    </ScreenRahmen>
+  ),
+  validateSearch: sessionSuche,
 });
 
 /** Module mit fertigem Screen; alle übrigen zeigen den Platzhalter mit Plan-Aufgabe. */
@@ -58,8 +67,11 @@ const modulRouten = MODULE.filter((m) => m.id !== "start" && m.id !== "chat").ma
   createRoute({
     getParentRoute: () => wurzel,
     path: m.pfad,
+    validateSearch: sessionSuche,
     component: function ModulRoute() {
-      return SCREENS[m.id]?.() ?? <ModulPlatzhalter modulId={m.id} />;
+      return (
+        <ScreenRahmen>{SCREENS[m.id]?.() ?? <ModulPlatzhalter modulId={m.id} />}</ScreenRahmen>
+      );
     },
   }),
 );

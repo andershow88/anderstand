@@ -9,6 +9,7 @@ import { useShellStore } from "@/app/shell-store";
 import { ThemeProvider } from "@/app/theme-provider";
 import type { ThemeSpeicher } from "@/app/theme-speicher";
 import { Toaster } from "sonner";
+import { FehlerGrenze } from "@/components/fehler-grenze";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ThemeChoice } from "@/core/theme/theme";
 import { modulNachId } from "@/core/shell/module";
@@ -64,7 +65,9 @@ export default function App({
     <QueryClientProvider client={queryClient}>
       <ThemeProvider anfangswahl={anfangsTheme} speicher={themeSpeicher}>
         <TooltipProvider delayDuration={300}>
-          <RouterProvider router={router} />
+          <FehlerGrenze onReset={() => void router.navigate({ to: "/" })}>
+            <RouterProvider router={router} />
+          </FehlerGrenze>
           <Toaster position="bottom-right" theme="system" />
         </TooltipProvider>
       </ThemeProvider>

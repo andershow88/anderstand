@@ -1,5 +1,7 @@
 // Diktat (6.2): kontinuierliche Erkennung über das Azure Speech SDK – Live-Transkript
 // wie Merkulys voice.js; der Key bleibt in Rust, der Webview bekommt nur das 10-Min-Token.
+// stopp() ist idempotent; bei Abbruch/Startfehler wird der Erkenner immer geschlossen
+// (Mikrofon freigeben).
 import { diktatToken } from "@/app/voice";
 
 export interface DiktatSitzung {
@@ -18,16 +20,51 @@ export async function diktatStarten(
   const audio = sdk.AudioConfig.fromDefaultMicrophoneInput();
   const erkenner = new sdk.SpeechRecognizer(konfiguration, audio);
 
+  let geschlossen = false;
+  function schliessen() {
+    if (geschlossen) return;
+    geschlossen = true;
+    try {
+      erkenner.close();
+    } catch {
+      // bereits geschlossen
+    }
+    try {
+      audio.close();
+    } catch {
+      // bereits geschlossen
+    }
+  }
+
+  const stopp = () =>
+    new Promise<void>((erfolg) => {
+      if (geschlossen) {
+        erfolg();
+        return;
+      }
+      erkenner.stopContinuousRecognitionAsync(
+        () => {
+          schliessen();
+          erfolg();
+        },
+        () => {
+          schliessen();
+          erfolg();
+        },
+      );
+    });
+
   erkenner.recognizing = (_s, e) => {
-    if (e.result.text) onZwischenstand(e.result.text);
+    if (!geschlossen && e.result.text) onZwischenstand(e.result.text);
   };
   erkenner.recognized = (_s, e) => {
-    if (e.result.reason === sdk.ResultReason.RecognizedSpeech && e.result.text) {
+    if (!geschlossen && e.result.reason === sdk.ResultReason.RecognizedSpeech && e.result.text) {
       onErkannt(`${e.result.text} `);
     }
   };
   erkenner.canceled = (_s, e) => {
     if (e.reason === sdk.CancellationReason.Error) {
+      schliessen();
       onFehler(
         e.errorDetails?.includes("microphone") || e.errorDetails?.includes("permission")
           ? "Kein Mikrofon-Zugriff – bitte in den Systemeinstellungen erlauben."
@@ -36,23 +73,14 @@ export async function diktatStarten(
     }
   };
 
-  await new Promise<void>((erfolg, fehl) => {
-    erkenner.startContinuousRecognitionAsync(erfolg, (f) => fehl(new Error(String(f))));
-  });
+  try {
+    await new Promise<void>((erfolg, fehl) => {
+      erkenner.startContinuousRecognitionAsync(erfolg, (f) => fehl(new Error(String(f))));
+    });
+  } catch (fehler) {
+    schliessen();
+    throw fehler;
+  }
 
-  return {
-    stopp: () =>
-      new Promise<void>((erfolg) => {
-        erkenner.stopContinuousRecognitionAsync(
-          () => {
-            erkenner.close();
-            erfolg();
-          },
-          () => {
-            erkenner.close();
-            erfolg();
-          },
-        );
-      }),
-  };
+  return { stopp };
 }

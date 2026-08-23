@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { requestLogRepository } from "@/app/ki";
 import { oeffneImBrowser } from "@/lib/browser";
+import { istNeuereVersion } from "@/core/system/version";
 import {
   backupErstellen,
   protokollAufraeumen,
@@ -188,7 +189,7 @@ export function SystemScreen() {
                     {" "}
                     – noch kein Release veröffentlicht.
                   </span>
-                ) : update.neueste_version === update.aktuelle_version ? (
+                ) : !istNeuereVersion(update.aktuelle_version, update.neueste_version) ? (
                   <span className="text-muted-foreground"> – du bist auf dem neuesten Stand.</span>
                 ) : (
                   <>

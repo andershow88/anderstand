@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { appDatenbank } from "./datenbank";
 import { appSettings } from "./datenbank";
 import { chatProviderMitProtokoll } from "./ki";
-import { modelleRepository } from "./modelle";
+import { aktivesModell } from "./chat-service";
 import {
   ANWEISUNG_ZUSAMMENFASSEN,
   MAIL_SYSTEMPROMPT,
@@ -97,16 +97,14 @@ export function useMailMutationen() {
   return { status, wichtig, loeschen };
 }
 
-/** Aktives Textmodell OHNE Websuche (Vertraulichkeit: Mail-Inhalte nie ins Web). */
+/**
+ * Modell für den Mailassistenten: das Standard-Textmodell wie im Chat. Das Websuche-Flag
+ * beschreibt nur die Fähigkeit – der Mail-Pfad ruft den Websuche-Adapter nie auf, Inhalte
+ * bleiben beim gewählten Anbieter.
+ */
 async function mailModell(): Promise<{ modell: string; provider: string }> {
-  const alle = await modelleRepository().liste("text");
-  const erlaubt = alle.find((m) => m.aktiv && !m.websuche);
-  if (!erlaubt) {
-    throw new Error(
-      "Kein geeignetes Modell: Für den Mailassistenten braucht es ein aktives Textmodell ohne Websuche.",
-    );
-  }
-  return { modell: erlaubt.technischerName, provider: erlaubt.provider };
+  const { technischerName, provider } = await aktivesModell();
+  return { modell: technischerName, provider };
 }
 
 export type MailAktion =
@@ -116,9 +114,13 @@ export type MailAktion =
   | { art: "antwort"; ton: string; extra?: string };
 
 /** Führt eine KI-Aktion auf einer Mail aus; liefert Markdown (bzw. den Antworttext). */
-export async function mailKiAktion(mail: MailRow, aktion: MailAktion): Promise<string> {
+export async function mailKiAktion(
+  mail: MailRow,
+  aktion: MailAktion,
+  nameDirekt?: string,
+): Promise<string> {
   const { modell, provider: providerId } = await mailModell();
-  const name = await nutzerName();
+  const name = nameDirekt?.trim() || (await nutzerName());
   const anweisung =
     aktion.art === "zusammenfassen"
       ? ANWEISUNG_ZUSAMMENFASSEN

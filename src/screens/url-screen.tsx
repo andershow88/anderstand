@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { sendeNachricht } from "@/app/chat-service";
 import { useChatStore } from "@/app/chat-store";
+import { useEntwurfEinmal, useSessionRoute } from "@/app/session-route";
 import { useNachrichten } from "@/app/verlaeufe";
 import { URL_AKTIONEN, urlAnfrageText, type UrlAktion } from "@/core/url/aktionen";
 import { MIN_URL_TEXT, htmlZuText } from "@/core/url/html-text";
@@ -29,7 +30,7 @@ interface UrlInhalt {
 
 export function UrlScreen() {
   const queryClient = useQueryClient();
-  const [sessionId, setSessionId] = useState<number | null>(null);
+  const { sessionId, setSessionId } = useSessionRoute();
   const [url, setUrl] = useState("");
   const [aktion, setAktion] = useState<UrlAktion>("zusammenfassen");
   const [extra, setExtra] = useState("");
@@ -45,8 +46,14 @@ export function UrlScreen() {
   const streamingHier = laufend && laufend.sessionId === sessionId;
   const aktionInfo = URL_AKTIONEN.find((a) => a.id === aktion)!;
 
-  async function analysieren() {
-    const ziel = url.trim();
+  // Start-Karte: Adresse übernehmen und direkt zusammenfassen
+  useEntwurfEinmal(sessionId, (text) => {
+    setUrl(text);
+    void analysieren(text);
+  });
+
+  async function analysieren(eingabeUrl: string = url) {
+    const ziel = eingabeUrl.trim();
     if (!ziel) return;
     setBeschaeftigt(true);
     setFehlerText(null);

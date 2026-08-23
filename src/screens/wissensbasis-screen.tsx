@@ -8,7 +8,7 @@ import {
   UploadIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent } from "react";
 import { Composer } from "@/components/chat/composer";
 import { NachrichtenListe } from "@/components/chat/nachrichten-liste";
 import {
@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useChatStore } from "@/app/chat-store";
-import { useShellStore } from "@/app/shell-store";
+import { useEntwurfEinmal, useSessionRoute } from "@/app/session-route";
 import { useJobAbbrechen, useJobs } from "@/app/jobs";
 import { useNachrichten } from "@/app/verlaeufe";
 import {
@@ -99,7 +99,7 @@ function JobZeile({ job, onAbbrechen }: { job: JobRow; onAbbrechen: (id: number)
 
 export function WissensbasisScreen() {
   const queryClient = useQueryClient();
-  const [sessionId, setSessionId] = useState<number | null>(null);
+  const { sessionId, setSessionId } = useSessionRoute();
   const [uploadFehler, setUploadFehler] = useState<string | null>(null);
   const [loeschenVon, setLoeschenVon] = useState<DocumentRow | null>(null);
   const dateiWahl = useRef<HTMLInputElement>(null);
@@ -113,21 +113,6 @@ export function WissensbasisScreen() {
   const chatFehler = useChatStore((s) => s.fehler);
   const setFehler = useChatStore((s) => s.setFehler);
   const streamingHier = laufend !== null && laufend.sessionId === sessionId;
-
-  const entwurf = useShellStore((s) => s.entwurf);
-  const setEntwurf = useShellStore((s) => s.setEntwurf);
-  const entwurfGesendet = useRef(false);
-
-  // Sidebar-Klick auf einen Wissensbasis-Verlauf: reaktiv übernehmen, auch wenn der
-  // Screen bereits offen ist; danach den Merker leeren.
-  const gemerkteSession = useShellStore((s) => s.wissensbasisSession);
-  if (gemerkteSession !== null && gemerkteSession !== sessionId) {
-    // Render-Anpassung statt Effekt: übernimmt die Session auch bei offenem Screen
-    setSessionId(gemerkteSession);
-  }
-  useEffect(() => {
-    if (gemerkteSession !== null) useShellStore.getState().setWissensbasisSession(null);
-  }, [gemerkteSession]);
 
   const laufendeJobs = (jobs.data ?? []).filter((j) => j.status === "laeuft");
   const indizierte = (dokumente.data ?? []).filter(
@@ -145,15 +130,9 @@ export function WissensbasisScreen() {
   }
 
   // Entwurf von der Start-Karte automatisch als erste Frage senden
-  useEffect(() => {
-    if (sessionId === null && entwurf.trim() && !entwurfGesendet.current && !laufend) {
-      entwurfGesendet.current = true;
-      const text = entwurf;
-      setEntwurf("");
-      fragen(text).catch(() => {});
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- bewusst nur beim ersten Rendern
-  }, []);
+  useEntwurfEinmal(sessionId, (text) => {
+    if (!laufend) fragen(text).catch(() => {});
+  });
 
   async function dateienHochladen(dateien: FileList | File[]) {
     setUploadFehler(null);

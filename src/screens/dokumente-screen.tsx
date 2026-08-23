@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { sendeNachricht } from "@/app/chat-service";
 import { useChatStore } from "@/app/chat-store";
+import { useEntwurfEinmal, useSessionRoute } from "@/app/session-route";
 import { useNachrichten } from "@/app/verlaeufe";
 import {
   DOKUMENT_AKTIONEN,
@@ -26,7 +27,7 @@ import { extrahiereText } from "@/core/dokumente/extraktion";
 
 export function DokumenteScreen() {
   const queryClient = useQueryClient();
-  const [sessionId, setSessionId] = useState<number | null>(null);
+  const { sessionId, setSessionId } = useSessionRoute();
   const [aktion, setAktion] = useState<DokumentAktion>("zusammenfassen");
   const [extra, setExtra] = useState("");
   const [datei, setDatei] = useState<{ name: string; bytes: Uint8Array } | null>(null);
@@ -39,6 +40,12 @@ export function DokumenteScreen() {
   const chatFehler = useChatStore((s) => s.fehler);
   const streamingHier = laufend && laufend.sessionId === sessionId;
   const aktionInfo = DOKUMENT_AKTIONEN.find((a) => a.id === aktion)!;
+
+  // Start-Karte: Text wird zur Frage ans Dokument – die Datei wählt der Nutzer hier
+  useEntwurfEinmal(sessionId, (text) => {
+    setAktion("frage");
+    setExtra(text);
+  });
 
   async function dateiAufnehmen(f: File) {
     setFehlerText(null);
