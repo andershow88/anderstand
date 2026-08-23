@@ -3,5 +3,43 @@
   "identifier": "default",
   "description": "Grundrechte für das Hauptfenster",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-theme",
+    "core:window:allow-show",
+    "core:window:allow-set-focus",
+    {
+      "identifier": "http:default",
+      "allow": [
+        {
+          "url": "https://api.openai.com/*"
+        },
+        {
+          "url": "https://*.openai.azure.com/*"
+        },
+        {
+          "url": "https://generativelanguage.googleapis.com/*"
+        },
+        {
+          "url": "https://api.x.ai/*"
+        },
+        {
+          "url": "https://api.elevenlabs.io/*"
+        },
+        {
+          "url": "https://api.fish.audio/*"
+        },
+        {
+          "url": "https://*.api.cognitive.microsoft.com/*"
+        },
+        {
+          "url": "https://*.tts.speech.microsoft.com/*"
+        },
+        {
+          "url": "https://api.openregister.de/*"
+        }
+      ]
+    }
+  ]
 }

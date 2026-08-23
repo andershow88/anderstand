@@ -42,7 +42,7 @@ akzeptiert die App dieselben Namen als Umgebungsvariablen (`.env.local`, nicht v
 
 ## 4. Daten & Backup
 
-- Datenordner: `~/Library/Application Support/Anderstand/` (`anderstand.db`, `files/`, `logs/`).
+- Datenordner: `~/Library/Application Support/Anderstand/` (`anderstand.db`, `files/`, `logs/`). Entwicklungs-Builds nutzen `anderstand-dev.db` (ADR 0004).
 - Backup: „System → Backup erstellen" (ZIP des Ordners) / „Wiederherstellen". Keys sind nicht im Backup (Schlüsselbund).
 - Deinstallation: App löschen + Datenordner löschen + Keychain-Einträge „Anderstand" entfernen.
 

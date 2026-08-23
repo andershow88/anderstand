@@ -33,5 +33,13 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // shadcn-Komponenten exportieren neben der Komponente auch Varianten-Helfer (z. B. buttonVariants)
+    files: ["src/components/ui/**/*.tsx", "src/hooks/**/*.ts"],
+    rules: {
+      "react-refresh/only-export-components": "off",
+      "react-hooks/set-state-in-effect": "off",
+    },
+  },
   prettier,
 ]);

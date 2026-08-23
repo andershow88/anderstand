@@ -1,6 +1,6 @@
 # Anderstand — Plan für die private macOS-App (mit KI-Assistent „Bütti")
 
-> Stand: 2026-08-23 · Status: **Phase 0.1 (Fundament) umgesetzt am 2026-08-23 – Plan gilt weiter** · Referenz-Codebasis: `/Users/andersonbuettenbender/merkuly-main` (nur lesen)
+> Stand: 2026-08-23 · Status: **Phase 0.1–0.7 umgesetzt am 2026-08-23 – Plan gilt weiter** · Referenz-Codebasis: `/Users/andersonbuettenbender/merkuly-main` (nur lesen)
 
 ## Worum es geht
 
@@ -25,7 +25,7 @@ DB-Fehler, Eigensupport (Hilfe) und Einführung (Onboarding + Schulung), Berecht
 | `04-umsetzungsplan.md` | Phasen, Meilensteine, Aufgaben mit Akzeptanzkriterien, Teststrategie, Risiken, Kickoff |
 | `05-einrichtung-und-apikeys.md` | Entwicklungsumgebung, API-Keys (welche, woher, wohin), Erststart-Assistent, optional Docker |
 | `06-claude-md-vorlage.md` | Vorlage für die `CLAUDE.md` des neuen Repos (Arbeitsregeln für unsere gemeinsamen Sessions) |
-| `adr/` | Architektur-Entscheidungen (ADR 0001: Technologie-Stack, Kickoff 2026-08-23) |
+| `adr/` | Architektur-Entscheidungen (ADR 0001–0007: Stack, Design-Tokens, App-Shell, SQLite, Keychain, Provider, Request-Log/Preise) |
 
 ## Die wichtigsten Entscheidungen auf einen Blick (Vorschlag — du entscheidest beim Kickoff)
 
@@ -59,7 +59,7 @@ Starte mit Phase 0, Schritt 0.1 aus 04-umsetzungsplan.md und frage mich nur bei 
 
 ## Offene Produktfragen (bitte beim Kickoff beantworten)
 
-1. Akzentfarbe / Stimmung von Anderstand (Vorschlag in `03-design-system.md`: ruhiges Graphit + ein warmer Akzent) — oder etwas ganz anderes?
+1. ~~Akzentfarbe / Stimmung~~ — **entschieden 2026-08-23: Zinc-Basis + Amber** (ADR 0002).
 2. Mailassistent: nur `.msg`-Import (wie Merkuly-Alpha) oder echte Postfach-Anbindung (IMAP/Gmail/Outlook)?
 3. Handelsregister (openregister.de, kostet Credits): mitnehmen oder später?
 4. Chat-Inhalte lokal verschlüsselt speichern (wie Merkuly, AES-GCM) oder Klartext reicht (FileVault schützt die Platte)?

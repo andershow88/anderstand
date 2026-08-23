@@ -18,6 +18,7 @@
 - Architektur aus docs/02: UI → App-Services → `core/` (UI-frei) → Rust-Commands. Keine Fachlogik in Komponenten.
 - Keys nur über Keychain-Commands; niemals in DB, Dateien, Logs oder Tests.
 - Keine neuen Abhängigkeiten ohne Rückfrage; shadcn-Komponenten per CLI hinzufügen, nicht handkopieren.
+- Datenbank: Schema nur in `src/db/schema.ts` ändern → `pnpm db:generate` → neue Migration in `src-tauri/src/migrationen.rs` eintragen (Test `liste_entspricht_journal` prüft das). Repositories unter `src/db/repositories/`, Tests gegen `node:sqlite` (siehe ADR 0004).
 - Produktregeln nicht erfinden — offene Fragen kurz stellen (siehe `docs/README.md` „Offene Produktfragen").
 - Fehlermeldungen verständlich auf Deutsch; lange Jobs asynchron mit Fortschritt.
 
@@ -29,5 +30,5 @@
 
 ## Design
 
-- shadcn „new-york", Zinc-Basis, ein Akzent; 8-px-Raster; Light/Dark; nativer macOS-Look (Overlay-Titlebar, Vibrancy).
+- shadcn-Preset `radix-vega` (Nachfolger von „new-york", ADR 0002), Zinc-Basis, Akzent Amber; 8-px-Raster; Light/Dark; nativer macOS-Look (Overlay-Titlebar, Vibrancy).
 - Auswertung im ccusage-Stil (dichte Tabellen, Summen, Drill-down, Charts).

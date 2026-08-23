@@ -1,13 +1,19 @@
 /// <reference types="vitest/config" />
+import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
-// @ts-expect-error process ist ein Node-Global (kein @types/node nötig)
-const host: string | undefined = process.env.TAURI_DEV_HOST;
+const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+
+  // Import-Alias „@/…" → src/ (Konvention von shadcn/ui, siehe components.json)
+  resolve: {
+    alias: { "@": path.resolve(__dirname, "./src") },
+  },
 
   // Vite-Optionen für die Tauri-Entwicklung (greifen bei `tauri dev` / `tauri build`)
   //
@@ -35,6 +41,5 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
     environment: "node",
-    passWithNoTests: true,
   },
 });
