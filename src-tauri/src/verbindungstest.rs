@@ -30,7 +30,16 @@ pub fn pruefe_azure_endpoint(endpoint: &str) -> Result<String, String> {
         return Err("Der Azure-Endpoint darf keinen Port enthalten.".to_string());
     }
     let host = url.host_str().unwrap_or_default().to_lowercase();
-    let erlaubt = [".azure.com", ".azure.us", ".azure.cn"];
+    // Nur die Azure-KI-Dienste – nicht jeder Kunden-Host unter *.azure.com (cloudapp!)
+    let erlaubt = [
+        ".openai.azure.com",
+        ".cognitiveservices.azure.com",
+        ".services.ai.azure.com",
+        ".openai.azure.us",
+        ".cognitiveservices.azure.us",
+        ".openai.azure.cn",
+        ".cognitiveservices.azure.cn",
+    ];
     if !erlaubt.iter().any(|suffix| host.ends_with(suffix)) {
         return Err(
             "Der Azure-Endpoint muss auf einen Azure-Host zeigen (z. B. https://<ressource>.openai.azure.com/)."
@@ -210,6 +219,7 @@ mod tests {
         assert!(pruefe_azure_endpoint("http://mein.openai.azure.com/").is_err());
         assert!(pruefe_azure_endpoint("https://evil.example.org/").is_err());
         assert!(pruefe_azure_endpoint("https://azure.com.evil.org/").is_err());
+        assert!(pruefe_azure_endpoint("https://evil.westeurope.cloudapp.azure.com/").is_err());
         assert!(pruefe_azure_endpoint("https://user:pw@mein.openai.azure.com/").is_err());
         assert!(pruefe_azure_endpoint("https://mein.openai.azure.com:8443/").is_err());
         assert!(pruefe_azure_endpoint("https://127.0.0.1/").is_err());

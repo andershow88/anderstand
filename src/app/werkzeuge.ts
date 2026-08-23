@@ -27,8 +27,17 @@ export function useExterneWerkzeuge() {
   });
 }
 
+/** Tauri lehnt mit dem rohen Fehler-String ab – als Error weiterreichen (deutsche Meldung). */
+function alsFehler(fehler: unknown): Error {
+  return fehler instanceof Error ? fehler : new Error(String(fehler));
+}
+
 export async function ocrErkennen(bildBytes: Uint8Array): Promise<OcrZeile[]> {
-  return invoke<OcrZeile[]>("ocr_erkennen", { datenBase64: bytesZuBase64(bildBytes) });
+  return invoke<OcrZeile[]>("ocr_erkennen", { datenBase64: bytesZuBase64(bildBytes) }).catch(
+    (f: unknown) => {
+      throw alsFehler(f);
+    },
+  );
 }
 
 async function rustPdfCommand(
@@ -39,6 +48,8 @@ async function rustPdfCommand(
   const ergebnis = await invoke<string>(command, {
     datenBase64: bytesZuBase64(bytes),
     ...extra,
+  }).catch((f: unknown) => {
+    throw alsFehler(f);
   });
   return base64ZuBytes(ergebnis);
 }

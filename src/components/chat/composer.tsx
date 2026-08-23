@@ -65,7 +65,10 @@ export function Composer({
   });
   const [anhangFehler, setAnhangFehler] = useState<string | null>(null);
   const [diktatAktiv, setDiktatAktiv] = useState(false);
+  const [diktatStartetAnzeige, setDiktatStartetAnzeige] = useState(false);
   const diktatSitzung = useRef<DiktatSitzung | null>(null);
+  const diktatStartet = useRef(false);
+  const montiert = useRef(true);
   const diktatBasis = useRef("");
   const feld = useRef<HTMLTextAreaElement>(null);
   const dateiWahl = useRef<HTMLInputElement>(null);
@@ -189,9 +192,12 @@ export function Composer({
     if (sitzung) await sitzung.stopp();
   }
 
-  // Screen-Wechsel während des Diktats: Erkennung und Mikrofon freigeben
+  // Screen-Wechsel während des Diktats (auch während des asynchronen Starts): Erkennung
+  // und Mikrofon freigeben
   useEffect(() => {
+    montiert.current = true;
     return () => {
+      montiert.current = false;
       const sitzung = diktatSitzung.current;
       diktatSitzung.current = null;
       if (sitzung) void sitzung.stopp();
@@ -203,24 +209,37 @@ export function Composer({
       await diktatBeenden();
       return;
     }
+    if (diktatStartet.current) return; // Start läuft bereits (SDK laden, Token, Mikrofon)
+    diktatStartet.current = true;
+    setDiktatStartetAnzeige(true);
     try {
       diktatBasis.current = text ? `${text.trimEnd()} ` : "";
       const sitzung = await diktatStarten(
-        (zwischenstand) => setText(`${diktatBasis.current}${zwischenstand}`),
+        (zwischenstand) => {
+          if (montiert.current) setText(`${diktatBasis.current}${zwischenstand}`);
+        },
         (erkannt) => {
           diktatBasis.current += erkannt;
-          setText(diktatBasis.current);
+          if (montiert.current) setText(diktatBasis.current);
         },
         (meldung) => {
           toast.error(meldung);
           diktatSitzung.current = null;
-          setDiktatAktiv(false);
+          if (montiert.current) setDiktatAktiv(false);
         },
       );
+      // Zwischenzeitlich unmontiert oder erneut geklickt? Dann sofort wieder schließen.
+      if (!montiert.current || diktatSitzung.current) {
+        void sitzung.stopp();
+        return;
+      }
       diktatSitzung.current = sitzung;
       setDiktatAktiv(true);
     } catch (fehler) {
       toast.error(fehler instanceof Error ? fehler.message : "Diktat konnte nicht starten.");
+    } finally {
+      diktatStartet.current = false;
+      if (montiert.current) setDiktatStartetAnzeige(false);
     }
   }
 
@@ -356,6 +375,7 @@ export function Composer({
           aria-pressed={diktatAktiv}
           aria-label={diktatAktiv ? "Diktat stoppen" : "Diktat starten"}
           title="Diktat (Azure Speech): gesprochenen Text einfügen"
+          disabled={diktatStartetAnzeige}
           onClick={() => void diktatUmschalten()}
         >
           <MicIcon className={diktatAktiv ? "text-destructive" : undefined} />

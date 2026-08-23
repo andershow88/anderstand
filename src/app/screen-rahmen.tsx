@@ -1,7 +1,7 @@
 // Lazy geladene Screens + Rahmen je Route (Route-Splitting, docs/03 §6): Ladezustand
 // beim ersten Öffnen und eigene Fehlergrenze, damit ein Screen-Fehler nie die Shell reißt.
 // Nur Komponenten-Exporte (React Fast Refresh).
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Suspense, lazy, type ReactNode } from "react";
 import { FehlerGrenze } from "@/components/fehler-grenze";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -59,8 +59,13 @@ function ScreenLaedt() {
 /** Jede Route: Lazy-Screen mit Ladezustand und eigener Fehlergrenze (Reset führt zum Start). */
 export function ScreenRahmen({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  // key: Wechsel zu einer anderen Session/Route derselben Komponente setzt die Grenze zurück
   return (
-    <FehlerGrenze onReset={() => void navigate({ to: "/" })}>
+    <FehlerGrenze
+      key={`${location.pathname}${location.searchStr}`}
+      onReset={() => void navigate({ to: "/" })}
+    >
       <Suspense fallback={<ScreenLaedt />}>{children}</Suspense>
     </FehlerGrenze>
   );

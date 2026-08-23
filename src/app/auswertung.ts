@@ -17,10 +17,14 @@ export function zeitraumVonMs(zeitraum: Zeitraum): number {
   return Date.now() - Number(zeitraum) * 24 * 60 * 60 * 1000;
 }
 
+// Rollendes Zeitfenster: beim Öffnen immer frisch rechnen (Date.now() in der queryFn)
+const FRISCH = { staleTime: 0 } as const;
+
 export function useKpis(zeitraum: Zeitraum) {
   return useQuery({
     queryKey: ["auswertung", "kpis", zeitraum],
     queryFn: () => auswertungRepository().kpis(zeitraumVonMs(zeitraum)),
+    ...FRISCH,
   });
 }
 
@@ -28,6 +32,7 @@ export function useProTag(tage: number) {
   return useQuery({
     queryKey: ["auswertung", "tage", tage],
     queryFn: () => auswertungRepository().proTag(tage),
+    ...FRISCH,
   });
 }
 
@@ -35,6 +40,7 @@ export function useProModell(zeitraum: Zeitraum) {
   return useQuery({
     queryKey: ["auswertung", "modelle", zeitraum],
     queryFn: () => auswertungRepository().proModell(zeitraumVonMs(zeitraum)),
+    ...FRISCH,
   });
 }
 
@@ -42,6 +48,7 @@ export function useProFeature(zeitraum: Zeitraum) {
   return useQuery({
     queryKey: ["auswertung", "features", zeitraum],
     queryFn: () => auswertungRepository().proFeature(zeitraumVonMs(zeitraum)),
+    ...FRISCH,
   });
 }
 
@@ -51,6 +58,7 @@ export function useDrilldown(feature: string | null, zeitraum: Zeitraum) {
     queryFn: () =>
       feature ? auswertungRepository().modelleFuerFeature(feature, zeitraumVonMs(zeitraum)) : [],
     enabled: feature !== null,
+    ...FRISCH,
   });
 }
 
@@ -81,12 +89,14 @@ export function useBudgetSetzen() {
 
 /** Kosten des laufenden Kalendermonats (für die Budget-Anzeige). */
 export function useMonatskosten() {
+  const jetzt = new Date();
+  const monat = `${jetzt.getFullYear()}-${jetzt.getMonth() + 1}`;
   return useQuery({
-    queryKey: ["auswertung", "monat"],
+    queryKey: ["auswertung", "monat", monat],
     queryFn: () => {
-      const jetzt = new Date();
       const monatsanfang = new Date(jetzt.getFullYear(), jetzt.getMonth(), 1).getTime();
       return auswertungRepository().kpis(monatsanfang);
     },
+    ...FRISCH,
   });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import {
   bilderZuPdf,
   farbeParsen,
@@ -13,6 +13,7 @@ import {
   pdfZusammenfuehren,
   seitenAusdruckParsen,
 } from "./pdf";
+import { letzteTextMatrix } from "./test-helfer";
 
 async function testPdf(seiten: number, titel?: string): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
@@ -67,6 +68,8 @@ describe("PDF-Basiswerkzeuge", () => {
     const nachher = await pdfInfo(bereinigt);
     expect(nachher.titel).toBeNull();
     expect(nachher.autor).toBeNull();
+    expect(nachher.produzent).toBeNull(); // pdf-lib darf sich nicht selbst eintragen
+    expect(nachher.geaendertAm).toBeNull();
     expect(nachher.seiten).toBe(1);
   });
 
@@ -82,6 +85,21 @@ describe("PDF-Basiswerkzeuge", () => {
   it("legt Wasserzeichen über alle Seiten, ohne die Seitenzahl zu ändern", async () => {
     const markiert = await pdfWasserzeichen(await testPdf(3), "VERTRAULICH");
     expect((await pdfInfo(markiert)).seiten).toBe(3);
+    // Gedrehte Seite mit MediaBox-Versatz: der Text folgt der Drehung (90°) – Matrix [0 1 -1 0]
+    const gedreht = await PDFDocument.create();
+    const seite = gedreht.addPage([595, 842]);
+    seite.setMediaBox(100, 200, 595, 842);
+    seite.setRotation(degrees(90));
+    const gedrehtMarkiert = await pdfWasserzeichen(await gedreht.save(), "X", {
+      variante: "horizontal",
+    });
+    const tm = await letzteTextMatrix(gedrehtMarkiert);
+    expect(tm).toHaveLength(6);
+    expect(tm[0]).toBeCloseTo(0, 5);
+    expect(tm[1]).toBeCloseTo(1, 5);
+    // Anker liegt innerhalb der versetzten MediaBox (x ≥ 100, y ≥ 200)
+    expect(tm[4]).toBeGreaterThan(100);
+    expect(tm[5]).toBeGreaterThan(200);
     // Leerer Text fällt wie die Referenz auf VERTRAULICH zurück
     expect((await pdfInfo(await pdfWasserzeichen(await testPdf(1), "  "))).seiten).toBe(1);
   });

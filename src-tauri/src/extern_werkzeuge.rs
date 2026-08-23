@@ -53,19 +53,50 @@ pub fn externe_werkzeuge_status() -> WerkzeugStatus {
     }
 }
 
-/// Läuft ein Kommando und liefert stderr-Auszug bei Fehlschlag (deutsch verpackt vom Aufrufer).
+/// Frist für qpdf/Ghostscript – ein pathologisches PDF darf die App nicht endlos beschäftigen.
+const WERKZEUG_FRIST: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Läuft ein Kommando mit Frist; stdout wird verworfen, stderr nebenläufig gelesen (kein
+/// Pipe-Stau). Bei Fristüberschreitung wird der Prozess beendet UND eingesammelt (kein Zombie).
+/// Liefert bei Fehlschlag einen stderr-Auszug – Aufrufer mit Passwörtern filtern ihn weg.
 fn ausfuehren(programm: &Path, args: &[&str]) -> Result<(), String> {
-    let ausgabe = Command::new(programm)
+    use std::io::Read;
+    let mut kind = Command::new(programm)
         .args(args)
-        .output()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|f| format!("Start fehlgeschlagen: {f}"))?;
-    if ausgabe.status.success() {
+    let stderr_leser = kind.stderr.take().map(|mut s| {
+        std::thread::spawn(move || {
+            let mut puffer = String::new();
+            let _ = s.read_to_string(&mut puffer);
+            puffer
+        })
+    });
+    let frist = std::time::Instant::now() + WERKZEUG_FRIST;
+    let status = loop {
+        match kind.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() > frist => {
+                let _ = kind.kill();
+                let _ = kind.wait();
+                return Err(
+                    "Zeitüberschreitung (über 2 Minuten) – das Werkzeug wurde beendet.".to_string(),
+                );
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(f) => return Err(format!("Prozess verloren: {f}")),
+        }
+    };
+    let stderr = stderr_leser.and_then(|h| h.join().ok()).unwrap_or_default();
+    if status.success() {
         return Ok(());
     }
-    let stderr = String::from_utf8_lossy(&ausgabe.stderr);
     let auszug: String = stderr.trim().chars().take(300).collect();
     Err(if auszug.is_empty() {
-        format!("Exit-Code {}", ausgabe.status.code().unwrap_or(-1))
+        format!("Exit-Code {}", status.code().unwrap_or(-1))
     } else {
         auszug
     })
@@ -146,7 +177,8 @@ pub fn werkzeug_cache_aufraeumen(app: &tauri::AppHandle) {
 }
 
 /// Passwörter gehen NIE über argv (sichtbar für jeden Prozess desselben Nutzers), sondern
-/// über eine qpdf-Argumentdatei (`@datei`, eine Option je Zeile, 0600).
+/// über eine qpdf-Argumentdatei (`@datei`, eine Option je Zeile, 0600) – und dort immer als
+/// benannte Option (`--user-password=…`), damit ein führendes „-" nie als Flag gelesen wird.
 fn pruefe_passwort(passwort: &str) -> Result<(), String> {
     if passwort.is_empty() {
         return Err("Bitte ein Passwort angeben.".to_string());
@@ -183,8 +215,16 @@ fn qpdf_lauf(
     zeilen.push(ein.display().to_string());
     zeilen.push(aus.display().to_string());
     let args_datei = ordner.schreibe("args.txt", format!("{}\n", zeilen.join("\n")).as_bytes())?;
-    ausfuehren(&qpdf, &[&format!("@{}", args_datei.display())])
-        .map_err(|f| format!("{fehler_praefix}: {f}"))?;
+    // stderr NICHT durchreichen: qpdf könnte Argumente (= das Passwort) zitieren
+    ausfuehren(&qpdf, &[&format!("@{}", args_datei.display())]).map_err(|f| {
+        if f.contains("invalid password") {
+            "Das Passwort ist falsch.".to_string()
+        } else if f.starts_with("Zeitüberschreitung") || f.starts_with("Start fehlgeschlagen") {
+            format!("{fehler_praefix}: {f}")
+        } else {
+            format!("{fehler_praefix} – qpdf hat die Datei abgelehnt (ist es ein gültiges PDF?).")
+        }
+    })?;
     std::fs::read(&aus).map_err(|_| "Das Werkzeug hat keine Ausgabedatei erzeugt.".to_string())
 }
 
@@ -198,11 +238,12 @@ pub async fn pdf_verschluesseln(
     pruefe_passwort(&passwort)?;
     let bytes = crate::dateien::base64_dekodieren(&daten_base64)?;
     let ausgabe = tauri::async_runtime::spawn_blocking(move || {
+        // Benannte Form (qpdf ≥ 11.7): Passwörter mit führendem „-" sind so kein Flag
         let args = vec![
             "--encrypt".to_string(),
-            passwort.clone(),
-            passwort,
-            "256".to_string(),
+            format!("--user-password={passwort}"),
+            format!("--owner-password={passwort}"),
+            "--bits=256".to_string(),
             "--".to_string(),
         ];
         qpdf_lauf(&app, &bytes, &args, "Verschlüsseln fehlgeschlagen")
@@ -223,13 +264,7 @@ pub async fn pdf_entschluesseln(
     let bytes = crate::dateien::base64_dekodieren(&daten_base64)?;
     let ausgabe = tauri::async_runtime::spawn_blocking(move || {
         let args = vec!["--decrypt".to_string(), format!("--password={passwort}")];
-        qpdf_lauf(&app, &bytes, &args, "Entschlüsseln fehlgeschlagen").map_err(|f| {
-            if f.contains("invalid password") {
-                "Das Passwort ist falsch.".to_string()
-            } else {
-                f
-            }
-        })
+        qpdf_lauf(&app, &bytes, &args, "Entschlüsseln fehlgeschlagen")
     })
     .await
     .map_err(|_| "Entschlüsseln abgebrochen.".to_string())??;
@@ -307,8 +342,9 @@ fn soffice_konvertieren(
             .args(["--convert-to", convert_to, "--outdir"])
             .arg(&arbeitsordner)
             .arg(&eingabe_pfad)
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .map_err(|f| format!("LibreOffice konnte nicht gestartet werden: {f}"))?;
         // 90-s-Timeout wie die Referenz: pollen, dann hart beenden
@@ -318,6 +354,7 @@ fn soffice_konvertieren(
                 Ok(Some(_)) => break,
                 Ok(None) if std::time::Instant::now() > frist => {
                     let _ = kind.kill();
+                    let _ = kind.wait(); // einsammeln, sonst bleibt ein Zombie
                     return Err(
                         "Die Konvertierung hat zu lange gedauert (über 90 Sekunden) und wurde abgebrochen.".to_string(),
                     );
@@ -422,7 +459,8 @@ mod tests {
         assert!(pruefe_passwort("geheim-123").is_ok());
         assert!(pruefe_passwort("").is_err());
         assert!(pruefe_passwort("a\nb").is_err());
-        assert!(pruefe_passwort("-startet-mit-minus").is_ok()); // in der Argumentdatei unkritisch
+        // Führendes „-" ist erlaubt, weil die Passwörter als --user-password=… übergeben werden
+        assert!(pruefe_passwort("-startet-mit-minus").is_ok());
     }
 
     #[test]

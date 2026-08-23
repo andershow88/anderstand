@@ -52,6 +52,10 @@ pub fn run() {
                     Ok(paar) => paar,
                     Err(fehler) if restauriert && system::restore_rueckgaengig(&ordner) => {
                         eprintln!("Restore zurückgerollt: {fehler}");
+                        system::restore_status_schreiben(
+                            &ordner,
+                            &format!("zurückgerollt: {fehler}"),
+                        );
                         let mut c = db::oeffnen(&pfad)?;
                         let n = migrationen::migrieren(&mut c)?;
                         (c, n)
@@ -106,6 +110,7 @@ pub fn run() {
             system::restore_einspielen,
             system::verwaiste_dateien_loeschen,
             system::update_pruefen,
+            system::restore_status_lesen,
             verbindungstest::provider_testen,
             url_laden::url_laden,
             browser::url_im_browser_oeffnen

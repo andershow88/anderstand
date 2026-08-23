@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { appDatenbank } from "./datenbank";
+import { queryClient } from "./query-client";
 import type { KiProvider } from "@/core/provider/chat";
 import { GeminiProvider } from "@/core/provider/gemini";
 import { OpenAiWebsucheProvider } from "@/core/provider/websuche";
@@ -42,8 +43,17 @@ export function normalisiereEndpoint(roh: string): string | null {
   return wert.endsWith("/") ? wert : `${wert}/`;
 }
 
+/** Protokoll-Senke: schreibt request_log UND hält Auswertung/System-Protokoll aktuell. */
+class ProtokollSenke extends RequestLogRepository {
+  override async eintragen(eintrag: Parameters<RequestLogRepository["eintragen"]>[0]) {
+    await super.eintragen(eintrag);
+    void queryClient.invalidateQueries({ queryKey: ["auswertung"] });
+    void queryClient.invalidateQueries({ queryKey: ["system", "protokoll"] });
+  }
+}
+
 export function requestLogRepository(): RequestLogRepository {
-  logRepo ??= new RequestLogRepository(appDatenbank());
+  logRepo ??= new ProtokollSenke(appDatenbank());
   return logRepo;
 }
 

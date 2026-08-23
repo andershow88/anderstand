@@ -1,6 +1,8 @@
 // Textextraktion (2.1): PDF (pdfjs), DOCX (mammoth), TXT/MD – Grenzen nach Merkuly
 // (100 MB je Datei, max. 5000 PDF-Seiten); Dokumente werden nie persistiert.
 
+import { pdfjsFehler, pdfjsLaden } from "./pdfjs-lader";
+
 export const MAX_DATEI_BYTES = 100 * 1024 * 1024;
 export const MAX_PDF_SEITEN = 5000;
 /** Cap für den Prompt-Inhalt (Merkulys URL-Cap-Muster, für Dokumente großzügiger). */
@@ -43,9 +45,14 @@ function begrenze(
 }
 
 async function ausPdf(bytes: Uint8Array, maxZeichen?: number): Promise<ExtraktionsErgebnis> {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pdfjs = await pdfjsLaden();
   const ladeauftrag = pdfjs.getDocument({ data: bytes.slice(), useSystemFonts: true });
-  const dokument = await ladeauftrag.promise;
+  let dokument: Awaited<typeof ladeauftrag.promise>;
+  try {
+    dokument = await ladeauftrag.promise;
+  } catch (fehler) {
+    throw pdfjsFehler(fehler);
+  }
   try {
     if (dokument.numPages > MAX_PDF_SEITEN) {
       throw new Error(

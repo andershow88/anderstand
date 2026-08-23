@@ -213,10 +213,12 @@ export function VerlaufsListe() {
             <AlertDialogAction
               onClick={() => {
                 if (!loeschenVon) return;
-                const warAktiv = pfad === "/chat" && suchParameter.session === loeschenVon.id;
+                const zielPfad = pfadFuer(loeschenVon);
+                const warAktiv = pfad === zielPfad && suchParameter.session === loeschenVon.id;
                 loeschen.mutate(loeschenVon.id);
                 setLoeschenVon(null);
-                if (warAktiv) void navigate({ to: "/chat", search: {} });
+                // Sonst bliebe ?session=<gelöscht> stehen und der nächste Send liefe ins Leere
+                if (warAktiv) void navigate({ to: zielPfad as "/chat", search: {} });
               }}
             >
               Löschen

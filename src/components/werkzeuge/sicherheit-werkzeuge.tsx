@@ -260,6 +260,8 @@ export function HashWerkzeug() {
         disabled={!datei}
         onClick={() =>
           void ausfuehren(async () => {
+            // Spinner erst rendern lassen – MD5 rechnet synchron
+            await new Promise((r) => setTimeout(r, 0));
             setHashes([
               { name: "MD5", wert: md5Hex(datei.bytes) },
               { name: "SHA-1", wert: await hashBerechnen(datei.bytes, "SHA-1") },

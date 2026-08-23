@@ -16,6 +16,10 @@ export async function werkzeugErgebnisSpeichern(
     filters: [{ name: filterName, extensions: endungen }],
   });
   if (!pfad) return false;
-  await invoke("werkzeug_exportieren", { pfad, datenBase64: bytesZuBase64(bytes) });
+  await invoke("werkzeug_exportieren", { pfad, datenBase64: bytesZuBase64(bytes) }).catch(
+    (f: unknown) => {
+      throw f instanceof Error ? f : new Error(String(f));
+    },
+  );
   return true;
 }

@@ -20,7 +20,11 @@ pub async fn azure_speech_token(app: tauri::AppHandle) -> Result<SprachToken, St
         "Für Azure Speech ist kein API-Key hinterlegt (Einstellungen → Anbieter & Keys)."
             .to_string()
     })?;
-    let region = region_aus_settings(&app)?;
+    let app_fuer_region = app.clone();
+    let region =
+        tauri::async_runtime::spawn_blocking(move || region_aus_settings(&app_fuer_region))
+            .await
+            .map_err(|_| "Token-Abruf abgebrochen.".to_string())??;
 
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))

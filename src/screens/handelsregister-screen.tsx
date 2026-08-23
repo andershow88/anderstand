@@ -40,20 +40,25 @@ export function HandelsregisterScreen() {
   const [laedt, setLaedt] = useState(false);
   const [gesellschafter, setGesellschafter] = useState<Gesellschafter[] | null>(null);
   const suchLauf = useRef(0);
+  const letzteAnfrage = useRef("");
 
   // Bei kurzem Begriff keine Treffer zeigen (abgeleitet statt setState im Effekt)
   const sichtbareTreffer = begriff.trim().length >= 3 ? treffer : [];
 
-  // 350-ms-Debounce wie die Referenz – jede Suche kostet 1 Credit
+  // 350-ms-Debounce wie die Referenz – jede Suche kostet 1 Credit, identische Begriffe
+  // (Leerzeichen angehängt, Backspace + gleicher Buchstabe) werden nicht erneut gesucht
+  const suchbegriff = begriff.trim();
   useEffect(() => {
-    const q = begriff.trim();
-    if (q.length < 3) return;
+    if (suchbegriff.length < 3 || suchbegriff === letzteAnfrage.current) return;
     const lauf = ++suchLauf.current;
     const timer = setTimeout(() => {
       setSucht(true);
-      void mitRegisterLog("suche", () => openRegisterClient().suche(q))
+      void mitRegisterLog("suche", () => openRegisterClient().suche(suchbegriff))
         .then((ergebnis) => {
-          if (suchLauf.current === lauf) setTreffer(ergebnis.slice(0, 8));
+          if (suchLauf.current === lauf) {
+            letzteAnfrage.current = suchbegriff;
+            setTreffer(ergebnis.slice(0, 8));
+          }
         })
         .catch((fehler: unknown) => {
           if (suchLauf.current === lauf) {
@@ -66,7 +71,7 @@ export function HandelsregisterScreen() {
         });
     }, 350);
     return () => clearTimeout(timer);
-  }, [begriff, queryClient]);
+  }, [suchbegriff, queryClient]);
 
   async function laden(echtzeit: boolean) {
     if (!gewaehlt || laedt) return;

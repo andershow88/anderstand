@@ -3,7 +3,9 @@ import { FileIcon, Loader2Icon, UploadIcon } from "lucide-react";
 import { useRef, type DragEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useState } from "react";
 import type { GewaehlteDatei } from "./lauf";
+import { MAX_DATEI_BYTES } from "@/core/dokumente/extraktion";
 
 export function WerkzeugKarte({
   titel,
@@ -40,16 +42,29 @@ export function DateiFeld({
   mehrere = false,
   dateien,
   onDateien,
+  maxBytes = MAX_DATEI_BYTES,
 }: {
   akzeptiert: string;
   mehrere?: boolean;
   dateien: GewaehlteDatei[];
   onDateien: (dateien: GewaehlteDatei[]) => void;
+  /** Obergrenze je Datei – große Dateien liegen sonst mehrfach im Speicher (Base64-IPC). */
+  maxBytes?: number;
 }) {
   const wahl = useRef<HTMLInputElement>(null);
+  const [fehler, setFehler] = useState<string | null>(null);
   async function lesen(liste: FileList | File[]) {
+    setFehler(null);
+    const alle = Array.from(liste);
+    const zuGross = alle.find((f) => f.size > maxBytes);
+    if (zuGross) {
+      setFehler(
+        `„${zuGross.name}" ist zu groß (maximal ${Math.round(maxBytes / 1024 / 1024)} MB).`,
+      );
+      return;
+    }
     const neue = await Promise.all(
-      Array.from(liste).map(async (f) => ({
+      alle.map(async (f) => ({
         name: f.name,
         bytes: new Uint8Array(await f.arrayBuffer()),
       })),
@@ -86,6 +101,11 @@ export function DateiFeld({
           </>
         )}
       </button>
+      {fehler && (
+        <p role="alert" className="text-xs text-destructive">
+          {fehler}
+        </p>
+      )}
       <input
         ref={wahl}
         type="file"

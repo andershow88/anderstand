@@ -98,15 +98,37 @@ pub async fn restore_einspielen(app: tauri::AppHandle, quell_pfad: String) -> Re
     let ordner = datenordner(&app)?;
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         let quelle = Path::new(&quell_pfad);
-        let bytes =
-            std::fs::read(quelle).map_err(|_| "Die Backup-Datei ist nicht lesbar.".to_string())?;
-        if !bytes.starts_with(b"SQLite format 3\0") {
+        let mut kopf = [0u8; 16];
+        {
+            use std::io::Read;
+            let mut datei = std::fs::File::open(quelle)
+                .map_err(|_| "Die Backup-Datei ist nicht lesbar.".to_string())?;
+            datei
+                .read_exact(&mut kopf)
+                .map_err(|_| "Die Backup-Datei ist nicht lesbar.".to_string())?;
+        }
+        if &kopf != b"SQLite format 3\0" {
             return Err("Das ist keine SQLite-Datenbank (kein Anderstand-Backup).".to_string());
         }
         pruefe_backup(quelle)?;
         std::fs::create_dir_all(&ordner).map_err(|f| format!("Datenordner nicht anlegbar: {f}"))?;
-        std::fs::write(ordner.join(RESTORE_KANDIDAT), bytes)
-            .map_err(|f| format!("Restore-Datei nicht schreibbar: {f}"))?;
+        // Kandidat per VACUUM INTO statt Byte-Kopie: nimmt eine evtl. WAL der Quelle mit
+        // und liefert eine eigenständige, konsistente Datei
+        let kandidat = ordner.join(RESTORE_KANDIDAT);
+        let _ = std::fs::remove_file(&kandidat);
+        {
+            use rusqlite::OpenFlags;
+            let conn = rusqlite::Connection::open_with_flags(
+                quelle,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(|_| "Die Backup-Datei lässt sich nicht öffnen.".to_string())?;
+            conn.execute("VACUUM INTO ?1", [kandidat.display().to_string()])
+                .map_err(|f| format!("Restore-Datei nicht erzeugbar: {f}"))?;
+        }
+        pruefe_backup(&kandidat).inspect_err(|_| {
+            let _ = std::fs::remove_file(&kandidat);
+        })?;
         Ok(())
     })
     .await
@@ -116,34 +138,83 @@ pub async fn restore_einspielen(app: tauri::AppHandle, quell_pfad: String) -> Re
 
 const RESTORE_KANDIDAT: &str = "anderstand-restore.db";
 const ROLLBACK_KOPIE: &str = "anderstand-vor-restore.db";
+const RESTORE_STATUS: &str = "anderstand-restore.status";
+
+/// Ergebnis des Restores für die UI festhalten (wird beim nächsten Start gelesen und gelöscht).
+pub fn restore_status_schreiben(ordner: &Path, text: &str) {
+    let _ = std::fs::write(ordner.join(RESTORE_STATUS), text);
+}
+
+/// Liest und löscht die Restore-Meldung des letzten Starts (Toast in der UI).
+#[tauri::command]
+pub fn restore_status_lesen(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let pfad = datenordner(&app)?.join(RESTORE_STATUS);
+    let Ok(text) = std::fs::read_to_string(&pfad) else {
+        return Ok(None);
+    };
+    let _ = std::fs::remove_file(&pfad);
+    Ok(Some(text))
+}
+
+/// Alle Änderungen der WAL in die Hauptdatei schreiben – der Prozess-Neustart nach
+/// `restore_einspielen` schließt die Verbindung nicht sauber, die WAL kann Stunden an
+/// Daten enthalten.
+fn wal_einarbeiten(db: &Path) -> Result<(), String> {
+    let conn = rusqlite::Connection::open(db).map_err(|f| f.to_string())?;
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+        .map_err(|f| f.to_string())?;
+    drop(conn);
+    Ok(())
+}
 
 /// Beim App-Start VOR dem Öffnen der DB aufrufen: spielt einen Restore-Kandidaten ein.
-/// Die bisherige Datenbank bleibt als Rollback-Kopie liegen; liefert true, wenn getauscht wurde.
+/// Die bisherige Datenbank bleibt (inkl. eingearbeiteter WAL) als Rollback-Kopie liegen;
+/// liefert true, wenn getauscht wurde.
 pub fn restore_anwenden(ordner: &Path) -> bool {
     let kandidat = ordner.join(RESTORE_KANDIDAT);
     if !kandidat.is_file() {
         return false;
     }
     let ziel = crate::db::datenbank_pfad(ordner);
-    if pruefe_backup(&kandidat).is_err() {
+    if let Err(grund) = pruefe_backup(&kandidat) {
         // Kandidat unbrauchbar (Datei nachträglich verändert?) – liegen lassen wäre eine Schleife
         let _ = std::fs::remove_file(&kandidat);
+        restore_status_schreiben(ordner, &format!("verworfen: {grund}"));
         return false;
     }
-    // WAL/SHM der alten DB entfernen, sonst mischt SQLite alte Journalreste hinein
+    let rollback = ordner.join(ROLLBACK_KOPIE);
+    if ziel.exists() {
+        // 1) WAL der alten DB in die Hauptdatei einarbeiten, 2) erst dann umbenennen
+        if let Err(grund) = wal_einarbeiten(&ziel) {
+            let _ = std::fs::remove_file(&kandidat);
+            restore_status_schreiben(
+                ordner,
+                &format!("verworfen: alte Datenbank konnte nicht gesichert werden ({grund})"),
+            );
+            return false;
+        }
+        if std::fs::rename(&ziel, &rollback).is_err() {
+            let _ = std::fs::remove_file(&kandidat);
+            restore_status_schreiben(
+                ordner,
+                "verworfen: alte Datenbank konnte nicht gesichert werden",
+            );
+            return false;
+        }
+    }
+    // Journalreste der alten DB erst NACH der Sicherung entfernen (sie sind jetzt leer)
     let _ = std::fs::remove_file(ziel.with_extension("db-wal"));
     let _ = std::fs::remove_file(ziel.with_extension("db-shm"));
-    let rollback = ordner.join(ROLLBACK_KOPIE);
-    if ziel.exists() && std::fs::rename(&ziel, &rollback).is_err() {
-        let _ = std::fs::remove_file(&kandidat);
-        return false;
-    }
+    let _ = std::fs::remove_file(kandidat.with_extension("db-wal"));
+    let _ = std::fs::remove_file(kandidat.with_extension("db-shm"));
     if std::fs::rename(&kandidat, &ziel).is_err() {
         // Tausch gescheitert: alte Datenbank zurückholen
         let _ = std::fs::rename(&rollback, &ziel);
         let _ = std::fs::remove_file(&kandidat);
+        restore_status_schreiben(ordner, "verworfen: Datenbank konnte nicht getauscht werden");
         return false;
     }
+    restore_status_schreiben(ordner, "ok");
     true
 }
 
@@ -262,6 +333,60 @@ mod tests {
         assert!(!ordner.join("files/2026/08/weg.png").exists());
         assert!(extern_datei.exists());
         assert!(extern_ordner.join("geheim.txt").exists());
+        let _ = std::fs::remove_dir_all(&ordner);
+    }
+
+    #[test]
+    fn restore_sichert_wal_inhalt_der_alten_datenbank() {
+        let ordner = temp_ordner("c");
+        let ziel = crate::db::datenbank_pfad(&ordner);
+        // Alte DB im WAL-Modus mit Daten, die NUR in der WAL liegen (kein Checkpoint)
+        let mut alt = rusqlite::Connection::open(&ziel).unwrap();
+        crate::db::einrichten(&alt).unwrap();
+        alt.execute_batch("PRAGMA wal_autocheckpoint=0").unwrap();
+        crate::migrationen::migrieren(&mut alt).unwrap();
+        alt.execute(
+            "INSERT INTO settings (key, value, updated_at) VALUES ('nur-in-wal', 'x', 0)",
+            [],
+        )
+        .unwrap();
+        // Verbindung „vergessen" = Prozess ohne sqlite3_close beendet
+        std::mem::forget(alt);
+        assert!(ziel.with_extension("db-wal").exists());
+        // Kandidat: frische, gültige DB
+        let kandidat = ordner.join(RESTORE_KANDIDAT);
+        let mut neu = rusqlite::Connection::open(&kandidat).unwrap();
+        crate::db::einrichten(&neu).unwrap();
+        crate::migrationen::migrieren(&mut neu).unwrap();
+        drop(neu);
+
+        assert!(restore_anwenden(&ordner));
+        assert_eq!(
+            std::fs::read_to_string(ordner.join(RESTORE_STATUS)).unwrap(),
+            "ok"
+        );
+        // Rollback-Kopie enthält den WAL-Datensatz
+        let rollback = rusqlite::Connection::open(ordner.join(ROLLBACK_KOPIE)).unwrap();
+        let anzahl: i64 = rollback
+            .query_row(
+                "SELECT COUNT(*) FROM settings WHERE key = 'nur-in-wal'",
+                [],
+                |z| z.get(0),
+            )
+            .unwrap();
+        assert_eq!(anzahl, 1);
+        drop(rollback);
+        // Rückgängig: alte DB samt Datensatz wieder aktiv
+        assert!(restore_rueckgaengig(&ordner));
+        let zurueck = rusqlite::Connection::open(&ziel).unwrap();
+        let anzahl: i64 = zurueck
+            .query_row(
+                "SELECT COUNT(*) FROM settings WHERE key = 'nur-in-wal'",
+                [],
+                |z| z.get(0),
+            )
+            .unwrap();
+        assert_eq!(anzahl, 1);
         let _ = std::fs::remove_dir_all(&ordner);
     }
 

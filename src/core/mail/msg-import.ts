@@ -61,6 +61,11 @@ export function msgParsen(dateiname: string, bytes: Uint8Array): ImportierteMail
   } catch {
     throw new Error(`„${dateiname}" ist keine lesbare Outlook-Nachricht (.msg).`);
   }
+  // msgreader wirft bei Fremddaten nicht, sondern liefert error / dataType null
+  const roh = daten as { error?: string; dataType?: string | null };
+  if (roh.error || roh.dataType === null || roh.dataType === undefined) {
+    throw new Error(`„${dateiname}" ist keine lesbare Outlook-Nachricht (.msg).`);
+  }
 
   let inhalt = daten.body?.trim() ?? "";
   if (!inhalt && daten.bodyHtml) inhalt = htmlZuText(daten.bodyHtml).text;

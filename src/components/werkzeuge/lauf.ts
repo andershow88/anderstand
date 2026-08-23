@@ -17,7 +17,8 @@ export function useLauf() {
     try {
       await arbeit();
     } catch (f) {
-      setFehler(f instanceof Error ? f.message : "Unbekannter Fehler.");
+      // Tauri-Commands lehnen mit dem rohen String ab – das ist bereits die deutsche Meldung
+      setFehler(f instanceof Error ? f.message : typeof f === "string" ? f : "Unbekannter Fehler.");
     } finally {
       setBeschaeftigt(false);
     }

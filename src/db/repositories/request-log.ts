@@ -68,9 +68,13 @@ export class AuswertungRepository {
     return { anfragen, fehler, tokensEingabe, tokensAusgabe, tokensCache, kostenUsd };
   }
 
-  /** Kosten/Tokens je Tag der letzten `tage` Tage (aufsteigend, lückenhaft = keine Nutzung). */
+  /** Kosten/Tokens je Tag der letzten `tage` KALENDERtage (aufsteigend, lückenhaft = keine Nutzung). */
   async proTag(tage: number): Promise<TagesZeile[]> {
-    const vonMs = Date.now() - tage * 24 * 60 * 60 * 1000;
+    // Ab lokalem Tagesanfang – sonst wäre der älteste Balken nur ein Teil-Tag
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - (Math.max(1, tage) - 1));
+    const vonMs = start.getTime();
     const zeilen = await this.db.all<[string, number, number, number]>(
       sql.raw(`SELECT date(zeitpunkt / 1000, 'unixepoch', 'localtime') AS tag,
               COUNT(*),

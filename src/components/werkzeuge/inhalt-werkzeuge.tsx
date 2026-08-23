@@ -8,8 +8,8 @@ import { AusfuehrenButton, DateiFeld, WerkzeugKarte } from "./rahmen";
 import { basisname, ergebnisSpeichern, useLauf, type GewaehlteDatei } from "./lauf";
 import { kiStichpunkte, ocrErkennen } from "@/app/werkzeuge";
 import { extrahiereText } from "@/core/dokumente/extraktion";
-import { durchsuchbaresPdf, type OcrZeile } from "@/core/werkzeuge/durchsuchbar";
-import { pdfSeitenAlsPng } from "@/lib/pdf-bilder";
+import { durchsuchbaresPdf, ocrSeiteEinfach, type OcrSeite } from "@/core/werkzeuge/durchsuchbar";
+import { pdfSeitenVerarbeiten } from "@/lib/pdf-bilder";
 
 function TextErgebnis({ text, dateiname }: { text: string; dateiname: string }) {
   const [kopiert, setKopiert] = useState(false);
@@ -79,35 +79,54 @@ export function TextWerkzeug() {
   );
 }
 
-/** OCR über alle Seiten eines PDFs bzw. ein einzelnes Bild. */
+/**
+ * OCR über alle Seiten eines PDFs (seitenweise: rendern → erkennen → Bild verwerfen) bzw.
+ * ein einzelnes Bild; meldet den Fortschritt je Seite.
+ */
 async function ocrDurchlauf(
   datei: GewaehlteDatei,
-): Promise<{ zeilen: OcrZeile[][]; text: string }> {
-  const istPdf = /\.pdf$/i.test(datei.name);
-  const seiten = istPdf
-    ? await pdfSeitenAlsPng(datei.bytes, null, 3)
-    : [{ seite: 1, bytes: datei.bytes, breite: 0, hoehe: 0 }];
-  const zeilen: OcrZeile[][] = [];
+  onFortschritt: (text: string) => void,
+): Promise<{ seiten: OcrSeite[]; text: string }> {
+  const seiten: OcrSeite[] = [];
   const teile: string[] = [];
-  for (const seite of seiten) {
-    const erkannt = await ocrErkennen(seite.bytes);
-    zeilen.push(erkannt);
+  async function erkenneSeite(nummer: number, bytes: Uint8Array, gesamt: number) {
+    onFortschritt(`Seite ${nummer} von ${gesamt} …`);
+    const erkannt = await ocrErkennen(bytes);
     const konfidenz =
       erkannt.length > 0
         ? Math.round((erkannt.reduce((s, z) => s + z.konfidenz, 0) / erkannt.length) * 100)
         : 0;
     teile.push(
-      `--- Seite ${seite.seite} (Erkennungskonfidenz: ${konfidenz} %) ---\n${erkannt
+      `--- Seite ${nummer} (Erkennungskonfidenz: ${konfidenz} %) ---\n${erkannt
         .map((z) => z.text)
         .join("\n")}`,
     );
+    return erkannt;
   }
-  return { zeilen, text: teile.join("\n\n") };
+  if (/\.pdf$/i.test(datei.name)) {
+    await pdfSeitenVerarbeiten(datei.bytes, null, 3, async (bild, _index, gesamt) => {
+      const erkannt = await erkenneSeite(bild.seite, bild.bytes, gesamt);
+      seiten.push({
+        zeilen: erkannt,
+        bildBreite: bild.breite,
+        bildHoehe: bild.hoehe,
+        rotation: bild.rotation,
+        punktProPixel: bild.punktProPixel,
+        zuPdfPunkt: bild.zuPdfPunkt,
+      });
+    });
+  } else {
+    const erkannt = await erkenneSeite(1, datei.bytes, 1);
+    seiten.push(ocrSeiteEinfach(erkannt, 1, 1, 1));
+  }
+  onFortschritt("");
+  return { seiten, text: teile.join("\n\n") };
 }
 
 export function OcrWerkzeug() {
   const [dateien, setDateien] = useState<GewaehlteDatei[]>([]);
   const [text, setText] = useState<string | null>(null);
+  const [fortschritt, setFortschritt] = useState("");
   const { beschaeftigt, fehler, ausfuehren } = useLauf();
   const datei = dateien[0];
   return (
@@ -118,12 +137,17 @@ export function OcrWerkzeug() {
     >
       <DateiFeld akzeptiert=".pdf,.png,.jpg,.jpeg" dateien={dateien} onDateien={setDateien} />
       {text !== null && <TextErgebnis text={text} dateiname={basisname(datei?.name ?? "ocr")} />}
+      {fortschritt && (
+        <p aria-live="polite" className="text-xs text-muted-foreground">
+          {fortschritt}
+        </p>
+      )}
       <AusfuehrenButton
         beschaeftigt={beschaeftigt}
         disabled={!datei}
         onClick={() =>
           void ausfuehren(async () => {
-            const ergebnis = await ocrDurchlauf(datei);
+            const ergebnis = await ocrDurchlauf(datei, setFortschritt);
             setText(ergebnis.text);
           })
         }
@@ -136,6 +160,7 @@ export function OcrWerkzeug() {
 
 export function DurchsuchbarWerkzeug() {
   const [dateien, setDateien] = useState<GewaehlteDatei[]>([]);
+  const [fortschritt, setFortschritt] = useState("");
   const { beschaeftigt, fehler, ausfuehren } = useLauf();
   const datei = dateien[0];
   return (
@@ -145,13 +170,18 @@ export function DurchsuchbarWerkzeug() {
       fehler={fehler}
     >
       <DateiFeld akzeptiert=".pdf" dateien={dateien} onDateien={setDateien} />
+      {fortschritt && (
+        <p aria-live="polite" className="text-xs text-muted-foreground">
+          {fortschritt}
+        </p>
+      )}
       <AusfuehrenButton
         beschaeftigt={beschaeftigt}
         disabled={!datei}
         onClick={() =>
           void ausfuehren(async () => {
-            const { zeilen } = await ocrDurchlauf(datei);
-            const pdf = await durchsuchbaresPdf(datei.bytes, zeilen);
+            const { seiten } = await ocrDurchlauf(datei, setFortschritt);
+            const pdf = await durchsuchbaresPdf(datei.bytes, seiten);
             await ergebnisSpeichern(
               `${basisname(datei.name)}_durchsuchbar.pdf`,
               "PDF",

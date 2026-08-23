@@ -1,6 +1,6 @@
 // PDF-Basiswerkzeuge (5.1) auf pdf-lib: zusammenführen, aufteilen, Seiten ordnen,
 // Info lesen, Metadaten entfernen, Bilder→PDF, Wasserzeichen. Alles rein (Bytes→Bytes).
-import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName, StandardFonts, degrees, rgb } from "pdf-lib";
 
 export interface PdfInfo {
   seiten: number;
@@ -13,16 +13,17 @@ export interface PdfInfo {
   geaendertAm: Date | null;
 }
 
-async function laden(bytes: Uint8Array): Promise<PDFDocument> {
+export async function laden(bytes: Uint8Array): Promise<PDFDocument> {
   try {
     // ignoreEncryption: Info/Bearbeitung verschlüsselter PDFs lehnen wir gezielt ab
-    return await PDFDocument.load(bytes, { ignoreEncryption: true });
+    // updateMetadata: false – pdf-lib trägt sich sonst schon beim Laden als Producer ein
+    return await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
   } catch {
     throw new Error("Die Datei ist kein lesbares PDF.");
   }
 }
 
-function pruefeUnverschluesselt(pdf: PDFDocument): void {
+export function pruefeUnverschluesselt(pdf: PDFDocument): void {
   if (pdf.isEncrypted) {
     throw new Error(
       "Das PDF ist verschlüsselt – bitte zuerst mit dem Entschlüsseln-Werkzeug öffnen.",
@@ -108,6 +109,7 @@ export async function pdfSeitenNeuOrdnen(bytes: Uint8Array, ausdruck: string): P
 
 export async function pdfInfo(bytes: Uint8Array): Promise<PdfInfo> {
   const pdf = await laden(bytes);
+  pruefeUnverschluesselt(pdf); // pdf-lib entschlüsselt nichts – die Felder wären Müll
   const lies = (fn: () => string | undefined): string | null => {
     try {
       return fn()?.trim() || null;
@@ -136,17 +138,31 @@ export async function pdfInfo(bytes: Uint8Array): Promise<PdfInfo> {
 
 /** Entfernt die Dokument-Metadaten (Titel, Autor, XMP bleibt außen vor – pdf-lib-Info-Dict). */
 export async function pdfMetadatenEntfernen(bytes: Uint8Array): Promise<Uint8Array> {
-  const pdf = await laden(bytes);
+  // updateMetadata: false – pdf-lib trägt sich sonst schon beim Laden als Producer ein
+  let pdf: PDFDocument;
+  try {
+    pdf = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  } catch {
+    throw new Error("Die Datei ist kein lesbares PDF.");
+  }
   pruefeUnverschluesselt(pdf);
-  pdf.setTitle("");
-  pdf.setAuthor("");
-  pdf.setSubject("");
-  pdf.setKeywords([]);
-  pdf.setCreator("");
-  pdf.setProducer("");
-  const epoche = new Date(0);
-  pdf.setCreationDate(epoche);
-  pdf.setModificationDate(epoche);
+  // Info-Dictionary-Schlüssel wirklich entfernen (nicht nur leeren) …
+  const infoRef = pdf.context.trailerInfo.Info;
+  const info = infoRef ? pdf.context.lookup(infoRef) : undefined;
+  for (const schluessel of [
+    "Title",
+    "Author",
+    "Subject",
+    "Keywords",
+    "Creator",
+    "Producer",
+    "CreationDate",
+    "ModDate",
+  ]) {
+    if (info instanceof PDFDict) info.delete(PDFName.of(schluessel));
+  }
+  // … und den XMP-Metadatenstrom aus dem Katalog, der dieselben Angaben trägt
+  pdf.catalog.delete(PDFName.of("Metadata"));
   return pdf.save();
 }
 
@@ -206,14 +222,19 @@ export async function pdfWasserzeichen(
   const diagonal = optionen.variante !== "horizontal";
   const groesse = 64;
   for (const seite of pdf.getPages()) {
-    const { width, height } = seite.getSize();
+    // MediaBox-Ursprung und Seitendrehung berücksichtigen: Mitte im User-Space, Winkel
+    // relativ zur DARGESTELLTEN Seite (bei /Rotate 90 muss der Text mitdrehen)
+    const box = seite.getMediaBox();
+    const drehung = seite.getRotation().angle;
     const textBreite = schrift.widthOfTextAtSize(inhalt, groesse);
-    // Um die Seitenmitte zentriert; pdf-lib rotiert um den Textanker, deshalb
-    // den Anker so verschieben, dass der Text mittig liegt.
-    const winkel = diagonal ? -35 : 0;
+    const winkel = (diagonal ? -35 : 0) + drehung;
     const rad = (winkel * Math.PI) / 180;
-    const x = width / 2 - (textBreite / 2) * Math.cos(rad);
-    const y = height / 2 - (textBreite / 2) * Math.sin(rad) - groesse / 3;
+    const mitteX = box.x + box.width / 2;
+    const mitteY = box.y + box.height / 2;
+    // pdf-lib rotiert um den Textanker: Anker = Mitte minus halbe Textbreite entlang der
+    // Grundlinie, minus vertikaler Versatz entlang der (gedrehten) Hochachse
+    const x = mitteX - (textBreite / 2) * Math.cos(rad) + (groesse / 3) * Math.sin(rad);
+    const y = mitteY - (textBreite / 2) * Math.sin(rad) - (groesse / 3) * Math.cos(rad);
     seite.drawText(inhalt, {
       x,
       y,

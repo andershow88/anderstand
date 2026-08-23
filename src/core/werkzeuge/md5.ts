@@ -19,7 +19,7 @@ export function md5Hex(daten: Uint8Array | string): string {
   const eingabe = typeof daten === "string" ? new TextEncoder().encode(daten) : daten;
   // Padding: 0x80, Nullen, 64-Bit-Länge little-endian
   const bitLaenge = eingabe.length * 8;
-  const gesamt = (((eingabe.length + 8) >> 6) + 1) << 6;
+  const gesamt = (Math.floor((eingabe.length + 8) / 64) + 1) * 64;
   const puffer = new Uint8Array(gesamt);
   puffer.set(eingabe);
   puffer[eingabe.length] = 0x80;

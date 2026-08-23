@@ -48,8 +48,10 @@ export class FehlerGrenze extends Component<
           </Button>
           <Button
             onClick={() => {
-              this.setState({ fehler: null });
+              // Erst navigieren, dann den Fehler leeren – sonst rendert der kaputte Screen
+              // noch einmal, bevor die Route wechselt
               this.props.onReset?.();
+              queueMicrotask(() => this.setState({ fehler: null }));
             }}
           >
             Zum Start

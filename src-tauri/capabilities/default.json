@@ -40,6 +40,12 @@
         },
         {
           "url": "https://api.openregister.de/*"
+        },
+        {
+          "url": "https://*.cognitiveservices.azure.com/*"
+        },
+        {
+          "url": "https://*.services.ai.azure.com/*"
         }
       ]
     }

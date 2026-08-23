@@ -205,7 +205,9 @@ export function AuswertungScreen() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Kosten je Tag</CardTitle>
+            <CardTitle className="text-base">
+              Kosten je Tag{zeitraum === "alle" ? " (letzte 90 Tage)" : ""}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {(tage.data?.length ?? 0) === 0 ? (
@@ -233,7 +235,7 @@ export function AuswertungScreen() {
 
         <Card>
           <CardHeader className="flex-row items-center justify-between">
-            <CardTitle className="text-base">Nach Modell</CardTitle>
+            <CardTitle className="text-base">Nach Modell / Aktion</CardTitle>
             <Button
               variant="outline"
               size="sm"
@@ -243,7 +245,7 @@ export function AuswertungScreen() {
                   "auswertung-modelle.csv",
                   "CSV",
                   ["csv"],
-                  csvExport(modelle.data ?? [], "Modell"),
+                  csvExport(modelle.data ?? [], "Modell / Aktion"),
                 )
               }
             >
@@ -251,7 +253,8 @@ export function AuswertungScreen() {
             </Button>
           </CardHeader>
           <CardContent>
-            <GruppenTabelle zeilen={modelle.data ?? []} spaltenTitel="Modell" />
+            {/* Voice/Register protokollieren die Aktion (tts, klonen, suche …) statt eines Modells */}
+            <GruppenTabelle zeilen={modelle.data ?? []} spaltenTitel="Modell / Aktion" />
           </CardContent>
         </Card>
 
@@ -269,7 +272,7 @@ export function AuswertungScreen() {
             {drillFeature && (
               <div className="rounded-lg border bg-muted/20 p-3">
                 <p className="pb-2 text-xs font-medium">Modelle in „{drillFeature}"</p>
-                <GruppenTabelle zeilen={drilldown.data ?? []} spaltenTitel="Modell" />
+                <GruppenTabelle zeilen={drilldown.data ?? []} spaltenTitel="Modell / Aktion" />
               </div>
             )}
           </CardContent>

@@ -8,7 +8,7 @@ import { requestLogRepository } from "./ki";
 import { anhangLesen, anhangLoeschen, dateiSpeichern } from "@/lib/anhaenge";
 import { kuerzeAmSatzende, markdownZuKlartext } from "@/core/voice/klartext";
 import { audioMimeAusName } from "@/core/voice/audio-mime";
-import { SoundtrackAutomat, type SoundtrackKonfig } from "@/core/voice/soundtrack";
+import { FADE_OUT_MS, SoundtrackAutomat, type SoundtrackKonfig } from "@/core/voice/soundtrack";
 import { AzureSpeechTts, ElevenLabsTts, FishAudioTts, type VoiceProvider } from "@/core/voice/tts";
 import { VoicesRepository } from "@/db/repositories/voices";
 import type { VoiceRow } from "@/db/schema";
@@ -113,6 +113,8 @@ export async function textVertonen(
     await logVoice(stimme.provider, "tts", true, Date.now() - start);
     return audio.bytes;
   } catch (fehler) {
+    // plugin-http wirft beim Abbruch rohe Strings – Nutzer-Stopp ist kein Fehlschlag
+    if (signal?.aborted) throw new DOMException("Abgebrochen", "AbortError");
     await logVoice(stimme.provider, "tts", false, Date.now() - start);
     throw fehler;
   }
@@ -176,9 +178,17 @@ export function stoppeVorlesen(): void {
   laufenderAbbruch?.abort();
   laufenderAbbruch = null;
   soundtrack.stoppen();
-  audio?.pause();
+  if (audio) {
+    audio.onended = null;
+    audio.onerror = null;
+    audio.pause();
+  }
   if (audioUrl) URL.revokeObjectURL(audioUrl);
-  if (soundtrackUrl) URL.revokeObjectURL(soundtrackUrl);
+  // Soundtrack-Blob erst nach dem Fade-out freigeben, sonst reißt das Ausblenden ab
+  const alteSoundtrackUrl = soundtrackUrl;
+  if (alteSoundtrackUrl) {
+    setTimeout(() => URL.revokeObjectURL(alteSoundtrackUrl), FADE_OUT_MS + 100);
+  }
   audio = null;
   audioUrl = null;
   soundtrackUrl = null;
@@ -195,15 +205,21 @@ export async function vorlesen(kennung: string, markdown: string): Promise<void>
   melde({ aktiv: kennung, laedt: true });
   const abbruch = new AbortController();
   laufenderAbbruch = abbruch;
+  // Jeder Auftrag prüft nach jedem await, ob er noch der aktuelle ist – ein Klick auf eine
+  // andere Nachricht während des Ladens darf den neuen Auftrag nicht mit abräumen.
+  const nochAktuell = () => laufenderAbbruch === abbruch && !abbruch.signal.aborted;
   try {
     const stimme = await standardStimme();
+    if (!nochAktuell()) return;
     // Hintergrundmusik (6.4): Lied schon vorbereiten, während TTS erzeugt wird
     const lied = await voicesRepository().soundtrackFuer(stimme.id);
+    if (!nochAktuell()) return;
     let konfig: SoundtrackKonfig | null = null;
     if (lied) {
-      const bytes = await anhangLesen(lied.pfad);
+      const liedBytes = await anhangLesen(lied.pfad);
+      if (!nochAktuell()) return;
       soundtrackUrl = URL.createObjectURL(
-        new Blob([bytes as BlobPart], { type: audioMimeAusName(lied.pfad) }),
+        new Blob([liedBytes as BlobPart], { type: audioMimeAusName(lied.pfad) }),
       );
       konfig = {
         url: soundtrackUrl,
@@ -215,16 +231,23 @@ export async function vorlesen(kennung: string, markdown: string): Promise<void>
       if (konfig.startModus === "klick") soundtrack.starten();
     }
     const bytes = await textVertonen(markdown, stimme, abbruch.signal);
-    if (abbruch.signal.aborted) return;
+    if (!nochAktuell()) return;
     audioUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "audio/mpeg" }));
-    audio = new Audio(audioUrl);
-    audio.onended = () => stoppeVorlesen();
-    audio.onerror = () => stoppeVorlesen();
+    const element = new Audio(audioUrl);
+    audio = element;
+    element.onended = () => {
+      if (audio === element) stoppeVorlesen();
+    };
+    element.onerror = () => {
+      if (audio === element) stoppeVorlesen();
+    };
     melde({ aktiv: kennung, laedt: false });
-    await audio.play();
-    if (konfig && konfig.startModus === "stimme") soundtrack.starten();
+    await element.play();
+    if (nochAktuell() && konfig && konfig.startModus === "stimme") soundtrack.starten();
   } catch (fehler) {
-    stoppeVorlesen();
+    // Nur der eigene, noch aktuelle Auftrag darf global aufräumen
+    if (laufenderAbbruch === abbruch) stoppeVorlesen();
+    if (abbruch.signal.aborted) return;
     if (!(fehler instanceof DOMException && fehler.name === "AbortError")) throw fehler;
   }
 }

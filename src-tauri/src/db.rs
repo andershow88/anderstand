@@ -213,16 +213,24 @@ fn zeile_zu_json(zeile: &Row<'_>, spalten: usize) -> rusqlite::Result<Json> {
 /// `async`: läuft auf einem Worker-Thread, damit Datei-I/O (bis 5 s busy_timeout)
 /// nie den macOS-Main-Thread und damit die UI blockiert.
 #[tauri::command(async)]
-pub fn db_query(
-    db: tauri::State<'_, Db>,
+pub async fn db_query(
+    app: tauri::AppHandle,
     sql: String,
     params: Vec<Json>,
     method: String,
 ) -> Result<DbAntwort, String> {
-    let conn =
-        db.0.lock()
-            .map_err(|_| "Datenbankverbindung ist nicht verfügbar".to_string())?;
-    ausfuehren(&conn, &sql, &params, &method).map_err(|e| e.to_string())
+    use tauri::Manager;
+    // Lock + Abfrage auf dem Blocking-Pool: hält ein Backup den Mutex, blockiert das
+    // keinen Tokio-Worker (sonst stauen sich alle Commands hinter einem VACUUM)
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Db>();
+        let conn =
+            db.0.lock()
+                .map_err(|_| "Datenbankverbindung ist nicht verfügbar".to_string())?;
+        ausfuehren(&conn, &sql, &params, &method).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|_| "Datenbankabfrage abgebrochen".to_string())?
 }
 
 #[cfg(test)]

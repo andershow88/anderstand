@@ -40,7 +40,13 @@ export function useEntwurfEinmal(sessionId: number | null, uebernehmen: (text: s
     fn.current = uebernehmen;
   });
   useEffect(() => {
-    if (uebernommen.current || sessionId !== null) return;
+    if (uebernommen.current) return;
+    if (sessionId !== null) {
+      // Mit offener Session gemountet (Verlauf angeklickt): ein liegen gebliebener Entwurf
+      // würde sonst irgendwann von einem anderen Screen ausgeführt
+      useShellStore.getState().setEntwurf("");
+      return;
+    }
     const entwurf = useShellStore.getState().entwurf.trim();
     if (!entwurf) return;
     uebernommen.current = true;
