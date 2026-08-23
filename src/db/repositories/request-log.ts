@@ -12,6 +12,10 @@ export class RequestLogRepository {
 
   /** Neueste Einträge zuerst (Auswertung 7.1 baut darauf auf). */
   async letzte(anzahl: number): Promise<RequestLogRow[]> {
-    return this.db.select().from(requestLog).orderBy(desc(requestLog.zeitpunkt)).limit(anzahl);
+    return this.db
+      .select()
+      .from(requestLog)
+      .orderBy(desc(requestLog.zeitpunkt), desc(requestLog.id))
+      .limit(anzahl);
   }
 }

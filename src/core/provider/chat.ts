@@ -4,9 +4,16 @@ import type { ProviderId } from "./provider";
 
 export type ChatRolle = "system" | "user" | "assistant";
 
+/** Bild für den aktuellen Aufruf (nach Merkuly nur die neue Nachricht, nie der Verlauf). */
+export interface ChatBild {
+  mime: string;
+  base64: string;
+}
+
 export interface ChatNachricht {
   rolle: ChatRolle;
   inhalt: string;
+  bilder?: readonly ChatBild[];
 }
 
 export interface ChatOptionen {
@@ -25,9 +32,16 @@ export interface TokenVerbrauch {
   cacheTreffer: number;
 }
 
+/** Quelle einer Websuche-/RAG-Antwort. */
+export interface Quelle {
+  titel: string;
+  url: string;
+}
+
 /** Ereignisse eines laufenden Chat-Aufrufs, in Reihenfolge des Streams. */
 export type ChatEreignis =
-  { art: "delta"; text: string } | { art: "fertig"; verbrauch: TokenVerbrauch | null };
+  | { art: "delta"; text: string }
+  | { art: "fertig"; verbrauch: TokenVerbrauch | null; quellen?: Quelle[] };
 
 export interface KiProvider {
   id: ProviderId;

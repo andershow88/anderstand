@@ -18,7 +18,7 @@ export interface Provider {
   zweck: string;
   /** Platzhalter für das Key-Feld. */
   keyPlatzhalter: string;
-  /** Verbindungstest verfügbar? (0.5: nur OpenAI; weitere folgen mit den Adaptern.) */
+  /** Verbindungstest verfügbar? (Chat-Anbieter seit 1.4; Voice/Register folgen mit 6.x.) */
   testbar: boolean;
 }
 
@@ -35,21 +35,21 @@ export const PROVIDER: readonly Provider[] = [
     name: "Azure OpenAI",
     zweck: "Chat, Bilder und Embeddings über die eigene Azure-Ressource",
     keyPlatzhalter: "Azure-Key",
-    testbar: false,
+    testbar: true,
   },
   {
     id: "gemini",
     name: "Google Gemini",
     zweck: "Chat, Bild-Modelle, Embeddings",
     keyPlatzhalter: "AIza…",
-    testbar: false,
+    testbar: true,
   },
   {
     id: "xai",
     name: "xAI Grok",
     zweck: "Chat (Grok) und Bilder (grok-imagine-image-2.0)",
     keyPlatzhalter: "xai-…",
-    testbar: false,
+    testbar: true,
   },
   {
     id: "elevenlabs",

@@ -54,6 +54,7 @@ export function nodeSqliteProxy(db: DatabaseSync): SqlProxy {
 /** Frische, migrierte Datenbank samt Proxy für Tests. */
 export function testDatenbank(): { db: DatabaseSync; proxy: SqlProxy } {
   const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys=ON");
   migrationenAnwenden(db);
   return { db, proxy: nodeSqliteProxy(db) };
 }

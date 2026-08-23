@@ -4,6 +4,7 @@
 //! kann oder nativ besser geht (SQLite, Schlüsselbund, Dateisystem, OCR, Fenster).
 //! Die Fachlogik lebt UI-frei in `src/core/` (TypeScript) – siehe docs/02.
 
+mod dateien;
 mod db;
 mod migrationen;
 mod schluesselbund;
@@ -13,13 +14,18 @@ use std::sync::Mutex;
 
 use tauri::Manager;
 
-/// Name des Datenordners unter `~/Library/Application Support/` (docs/02 §5).
-const DATENORDNER: &str = "Anderstand";
+pub(crate) use konstanten::DATENORDNER;
+
+mod konstanten {
+    /// Name des Datenordners unter `~/Library/Application Support/` (docs/02 §5).
+    pub const DATENORDNER: &str = "Anderstand";
+}
 
 /// Startet die Tauri-App (Einstiegspunkt für `main.rs`).
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let ordner = app.path().data_dir()?.join(DATENORDNER);
             let pfad = db::datenbank_pfad(&ordner);
@@ -48,6 +54,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             db::db_query,
+            dateien::anhang_speichern,
+            dateien::anhang_lesen,
+            dateien::bildschirmfoto_aufnehmen,
+            dateien::export_schreiben,
             schluesselbund::keychain_set,
             schluesselbund::keychain_get,
             schluesselbund::keychain_vorhanden,

@@ -69,6 +69,7 @@ export function mitProtokoll(
         }
       };
 
+      let geschrieben = false;
       try {
         for await (const ereignis of provider.chat(nachrichten, optionen)) {
           if (ereignis.art === "fertig") {
@@ -90,8 +91,8 @@ export function mitProtokoll(
           }
           yield ereignis;
         }
-        // Auch ein Strom ohne fertig-Ereignis (Konsument bricht ab) wird beim return protokolliert
       } catch (fehler) {
+        geschrieben = true;
         await schreibe({
           zeitpunkt,
           feature,
@@ -105,21 +106,26 @@ export function mitProtokoll(
           dauerMs: Math.round(uhr.messe() - start),
         });
         throw fehler;
+      } finally {
+        // finally läuft auch, wenn der Konsument per break/return() aussteigt –
+        // erst damit gilt „jede Anfrage erzeugt genau eine Log-Zeile".
+        if (!geschrieben) {
+          await schreibe(
+            eintrag ?? {
+              zeitpunkt,
+              feature,
+              provider: provider.id,
+              modell: optionen.modell,
+              erfolg: true,
+              tokensEingabe: null,
+              tokensAusgabe: null,
+              tokensCache: null,
+              preisUsd: null,
+              dauerMs: Math.round(uhr.messe() - start),
+            },
+          );
+        }
       }
-      await schreibe(
-        eintrag ?? {
-          zeitpunkt,
-          feature,
-          provider: provider.id,
-          modell: optionen.modell,
-          erfolg: true,
-          tokensEingabe: null,
-          tokensAusgabe: null,
-          tokensCache: null,
-          preisUsd: null,
-          dauerMs: Math.round(uhr.messe() - start),
-        },
-      );
     },
   };
 }

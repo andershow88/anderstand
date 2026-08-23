@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { AppShell } from "./app-shell";
 import { MODULE } from "@/core/shell/module";
+import { ChatScreen } from "@/screens/chat-screen";
 import { EinstellungenScreen } from "@/screens/einstellungen-screen";
 import { ModulPlatzhalter } from "@/screens/modul-platzhalter";
 import { StartScreen } from "@/screens/start-screen";
@@ -15,12 +16,23 @@ const wurzel = createRootRoute({ component: AppShell });
 
 const startRoute = createRoute({ getParentRoute: () => wurzel, path: "/", component: StartScreen });
 
+/** Chat mit optionaler Session im Suchparameter (?session=<id>). */
+const chatRoute = createRoute({
+  getParentRoute: () => wurzel,
+  path: "/chat",
+  component: ChatScreen,
+  validateSearch: (roh: Record<string, unknown>): { session?: number } => {
+    const wert = Number(roh.session);
+    return Number.isInteger(wert) && wert > 0 ? { session: wert } : {};
+  },
+});
+
 /** Module mit fertigem Screen; alle übrigen zeigen den Platzhalter mit Plan-Aufgabe. */
 const SCREENS: Partial<Record<(typeof MODULE)[number]["id"], () => ReactNode>> = {
   einstellungen: () => <EinstellungenScreen />,
 };
 
-const modulRouten = MODULE.filter((m) => m.id !== "start").map((m) =>
+const modulRouten = MODULE.filter((m) => m.id !== "start" && m.id !== "chat").map((m) =>
   createRoute({
     getParentRoute: () => wurzel,
     path: m.pfad,
@@ -30,9 +42,9 @@ const modulRouten = MODULE.filter((m) => m.id !== "start").map((m) =>
   }),
 );
 
-const routeTree = wurzel.addChildren([startRoute, ...modulRouten]);
+const routeTree = wurzel.addChildren([startRoute, chatRoute, ...modulRouten]);
 
-/** Desktop-App ohne Adresszeile: Verlauf im Speicher, Start auf „/“. */
+/** Desktop-App ohne Adresszeile: Verlauf im Speicher, Start auf „/". */
 export const router = createRouter({
   routeTree,
   history: createMemoryHistory({ initialEntries: ["/"] }),

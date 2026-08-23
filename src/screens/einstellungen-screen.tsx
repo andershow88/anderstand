@@ -4,6 +4,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ModelleTab } from "@/components/einstellungen/modelle-tab";
+import { PersonaTab } from "@/components/einstellungen/persona-tab";
+import { PromptsTab } from "@/components/einstellungen/prompts-tab";
+import { VorschlaegeTab } from "@/components/einstellungen/vorschlaege-tab";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PROVIDER, type Provider, type ProviderId } from "@/core/provider/provider";
 import {
   keyLoeschen,
@@ -12,6 +17,8 @@ import {
   verbindungTesten,
   type TestErgebnis,
 } from "@/lib/keychain";
+import { azureKonfiguration, normalisiereEndpoint } from "@/app/ki";
+import { appSettings } from "@/app/datenbank";
 
 type Status = Record<ProviderId, boolean>;
 
@@ -36,20 +43,43 @@ export function EinstellungenScreen() {
     <section className="flex flex-1 flex-col gap-6 overflow-y-auto px-8 py-6">
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Einstellungen</h1>
-        <p className="text-sm text-muted-foreground">
-          Anbieter &amp; Keys — API-Keys liegen ausschließlich im macOS-Schlüsselbund.
-        </p>
       </header>
-      <div className="grid max-w-3xl gap-4">
-        {PROVIDER.map((provider) => (
-          <ProviderCard
-            key={provider.id}
-            provider={provider}
-            keyHinterlegt={vorhanden[provider.id] ?? false}
-            onAktualisiert={laden}
-          />
-        ))}
-      </div>
+      <Tabs defaultValue="anbieter" className="flex min-h-0 flex-col gap-4">
+        <TabsList>
+          <TabsTrigger value="anbieter">Anbieter &amp; Keys</TabsTrigger>
+          <TabsTrigger value="modelle">Modelle</TabsTrigger>
+          <TabsTrigger value="buetti">Bütti</TabsTrigger>
+          <TabsTrigger value="prompts">Prompts</TabsTrigger>
+          <TabsTrigger value="vorschlaege">Vorschläge</TabsTrigger>
+        </TabsList>
+        <TabsContent value="anbieter" className="flex flex-col gap-4">
+          <p className="text-sm text-muted-foreground">
+            API-Keys liegen ausschließlich im macOS-Schlüsselbund.
+          </p>
+          <div className="grid max-w-3xl gap-4">
+            {PROVIDER.map((provider) => (
+              <ProviderCard
+                key={provider.id}
+                provider={provider}
+                keyHinterlegt={vorhanden[provider.id] ?? false}
+                onAktualisiert={laden}
+              />
+            ))}
+          </div>
+        </TabsContent>
+        <TabsContent value="modelle">
+          <ModelleTab />
+        </TabsContent>
+        <TabsContent value="buetti">
+          <PersonaTab />
+        </TabsContent>
+        <TabsContent value="prompts">
+          <PromptsTab />
+        </TabsContent>
+        <TabsContent value="vorschlaege">
+          <VorschlaegeTab />
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }
@@ -64,10 +94,21 @@ function ProviderCard({
   onAktualisiert: () => Promise<void>;
 }) {
   const [key, setKey] = useState("");
+  const [endpoint, setEndpoint] = useState("");
+  const [apiVersion, setApiVersion] = useState("");
   const [beschaeftigt, setBeschaeftigt] = useState(false);
   const [test, setTest] = useState<TestErgebnis | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const feldId = useId();
+  const istAzure = provider.id === "azure-openai";
+
+  useEffect(() => {
+    if (!istAzure) return;
+    void azureKonfiguration().then(({ endpoint, apiVersion }) => {
+      setEndpoint(endpoint ?? "");
+      setApiVersion(apiVersion);
+    });
+  }, [istAzure]);
 
   async function aktion(arbeit: () => Promise<void>) {
     setBeschaeftigt(true);
@@ -94,6 +135,33 @@ function ProviderCard({
         </Badge>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        {istAzure && (
+          <div className="grid grid-cols-[1fr_180px] gap-2">
+            <Input
+              aria-label="Azure-Endpoint"
+              placeholder="https://<ressource>.openai.azure.com/"
+              className="select-text font-mono text-xs"
+              value={endpoint}
+              onChange={(e) => setEndpoint(e.target.value)}
+              onBlur={() => {
+                void appSettings().set(
+                  "provider.azure-openai.endpoint",
+                  normalisiereEndpoint(endpoint) ?? "",
+                );
+              }}
+            />
+            <Input
+              aria-label="Azure api-version"
+              placeholder="api-version"
+              className="select-text font-mono text-xs"
+              value={apiVersion}
+              onChange={(e) => setApiVersion(e.target.value)}
+              onBlur={() => {
+                void appSettings().set("provider.azure-openai.api-version", apiVersion.trim());
+              }}
+            />
+          </div>
+        )}
         <div className="flex gap-2">
           <label htmlFor={feldId} className="sr-only">
             API-Key für {provider.name}
@@ -165,7 +233,7 @@ function ProviderCard({
         )}
         {provider.testbar || (
           <p className="text-xs text-muted-foreground">
-            Verbindungstest folgt mit den Adaptern (Aufgabe 1.4/6.x).
+            Verbindungstest folgt mit den Voice-/Register-Funktionen (6.x).
           </p>
         )}
       </CardContent>

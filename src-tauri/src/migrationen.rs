@@ -20,6 +20,30 @@ pub const MIGRATIONEN: &[Migration] = &[
         name: "0001_request-log",
         sql: include_str!("../migrations/0001_request-log.sql"),
     },
+    Migration {
+        name: "0002_chat",
+        sql: include_str!("../migrations/0002_chat.sql"),
+    },
+    Migration {
+        name: "0003_chat-fts",
+        sql: include_str!("../migrations/0003_chat-fts.sql"),
+    },
+    Migration {
+        name: "0004_models",
+        sql: include_str!("../migrations/0004_models.sql"),
+    },
+    Migration {
+        name: "0005_suggestions",
+        sql: include_str!("../migrations/0005_suggestions.sql"),
+    },
+    Migration {
+        name: "0006_suggestions-seed",
+        sql: include_str!("../migrations/0006_suggestions-seed.sql"),
+    },
+    Migration {
+        name: "0007_prompts",
+        sql: include_str!("../migrations/0007_prompts.sql"),
+    },
 ];
 
 /// Trennmarke von drizzle-kit zwischen den Anweisungen einer Migration.

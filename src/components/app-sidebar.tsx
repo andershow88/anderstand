@@ -1,6 +1,7 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
 import { MODUL_ICONS } from "@/components/modul-icons";
+import { VerlaufsListe } from "@/components/verlaufsliste";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TitleBar } from "@/components/title-bar";
 import { Button } from "@/components/ui/button";
@@ -81,14 +82,7 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Verläufe</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <p className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-              Noch keine Verläufe.
-            </p>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        <VerlaufsListe />
         <SidebarGroup>
           <SidebarGroupLabel>Module</SidebarGroupLabel>
           <SidebarGroupContent>

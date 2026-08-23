@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpIcon, ChevronDownIcon, PlusIcon, SparklesIcon } from "lucide-react";
-import { useId, useRef, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { ZIEL_ICONS } from "@/components/modul-icons";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
@@ -18,7 +18,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useShellStore } from "@/app/shell-store";
 import { ZIELE, modulNachId, zielNachId, type ZielId } from "@/core/shell/module";
-import { vorschlaegeFuer } from "@/core/shell/vorschlaege";
+import { useVorschlaege } from "@/app/vorschlaege";
+import { useQuery } from "@tanstack/react-query";
+import { appSettings } from "@/app/datenbank";
+import {
+  DATENSCHUTZ_KEY,
+  pruefeSensibleDaten,
+  prueferAktiv,
+  type Befund,
+} from "@/core/datenschutz/pruefer";
 
 /**
  * Eingabekarte des Start-Screens (docs/03 §2, Vorbild Merkulys _AlphaStart):
@@ -33,14 +41,35 @@ export function StartCard() {
   const ersteAktion = useShellStore((s) => s.ersteAktion);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const eingabeId = useId();
+  const [warnung, setWarnung] = useState<Befund[] | null>(null);
+  const pruefer = useQuery({
+    queryKey: ["settings", DATENSCHUTZ_KEY],
+    queryFn: () =>
+      appSettings()
+        .get(DATENSCHUTZ_KEY)
+        .catch(() => null),
+  });
 
   const aktuellesZiel = zielNachId(ziel);
   const ZielIcon = ZIEL_ICONS[ziel];
-  const chips = vorschlaegeFuer(ziel);
+  const chips = useVorschlaege(ziel).data ?? [];
 
-  function starten(zielId: ZielId, text: string) {
+  function wirklichStarten(zielId: ZielId, text: string) {
+    setWarnung(null);
     ersteAktion(zielId, text.trim());
     void navigate({ to: modulNachId(zielNachId(zielId).modul).pfad });
+  }
+
+  function starten(zielId: ZielId, text: string) {
+    // Datenschutz-Prüfer (1.9) auch am Start-Einstieg
+    if (text.trim() && prueferAktiv(pruefer.data ?? null)) {
+      const befunde = pruefeSensibleDaten(text);
+      if (befunde.length > 0) {
+        setWarnung(befunde);
+        return;
+      }
+    }
+    wirklichStarten(zielId, text);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -64,6 +93,27 @@ export function StartCard() {
 
   return (
     <div className="flex w-full max-w-2xl flex-col items-center gap-6">
+      {warnung && (
+        <div
+          role="alertdialog"
+          aria-label="Hinweis auf sensible Daten"
+          className="flex w-full flex-col gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2"
+        >
+          <p className="text-sm">
+            Die Eingabe enthält möglicherweise sensible Daten:{" "}
+            <strong>{warnung.map((b) => b.kategorie).join(", ")}</strong>. Sie würde an den
+            KI-Anbieter übertragen.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => setWarnung(null)}>
+              Bearbeiten
+            </Button>
+            <Button size="sm" onClick={() => wirklichStarten(ziel, entwurf)}>
+              Trotzdem senden
+            </Button>
+          </div>
+        </div>
+      )}
       <Card className="w-full gap-0 py-0 shadow-sm">
         <CardContent className="px-4 pt-4 pb-2">
           <label htmlFor={eingabeId} className="sr-only">

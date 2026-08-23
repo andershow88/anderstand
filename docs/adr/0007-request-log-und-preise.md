@@ -18,7 +18,7 @@
     Bildpreise folgen mit dem Bildstudio (3.1). Pflegbare Preise je Modell (models-Tabelle) kommen mit 1.3.
   - **Protokoll als Provider-Wrapper** (`mitProtokoll` in `src/core/provider/protokoll.ts`, UI-frei):
     umhüllt einen `KiProvider`, misst Dauer, berechnet den Preis aus dem fertig-Ereignis und schreibt
-    genau eine Zeile über eine **injizierbare Senke** (App: `RequestLogRepository`; Tests: Fake).
+    genau eine Zeile über eine **injizierbare Senke** (auch bei Konsument-break: finales Schreiben im finally) (App: `RequestLogRepository`; Tests: Fake).
     Fehler → Zeile mit `erfolg=false` ohne Tokens, dann weiterwerfen; **Senken-Fehler brechen den
     Chat nie ab** (Merkuly-Muster). Uhr injizierbar (deterministische Tests).
   - **Verdrahtung:** `openaiProviderMitProtokoll(feature)` in `src/app/ki.ts`; der Dev-Konsolen-Haken

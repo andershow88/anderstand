@@ -36,3 +36,114 @@ export const requestLog = sqliteTable(
 
 export type RequestLogRow = typeof requestLog.$inferSelect;
 export type RequestLogEintrag = typeof requestLog.$inferInsert;
+
+/** Chat-Verläufe je Kanal (docs/02 §4). */
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Kanal: chat, witz, dokument, url, wissensbasis. */
+    kanal: text("kanal").notNull(),
+    titel: text("titel").notNull(),
+    erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
+    /** Zeitpunkt der letzten Nachricht – Sortier-/Gruppierungsgrundlage der Sidebar. */
+    aktualisiertAm: integer("aktualisiert_am", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("idx_sessions_kanal_aktualisiert").on(t.kanal, t.aktualisiertAm)],
+);
+
+/** Nachrichten einer Session; Kosten/Tokens aus dem fertig-Ereignis des Providers. */
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    sessionId: integer("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    rolle: text("rolle").notNull(),
+    inhalt: text("inhalt").notNull(),
+    modell: text("modell"),
+    provider: text("provider"),
+    tokensEingabe: integer("tokens_eingabe"),
+    tokensAusgabe: integer("tokens_ausgabe"),
+    tokensCache: integer("tokens_cache"),
+    preisUsd: real("preis_usd"),
+    /** Quellen (Websuche/RAG) als JSON-Array [{titel, url}] – leer bei normalen Antworten. */
+    quellen: text("quellen"),
+    erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("idx_messages_session_erstellt").on(t.sessionId, t.erstelltAm)],
+);
+
+/** Datei-Anhänge einer Nachricht (Bilder/Dokumente); Datei liegt unter files/, hier nur Metadaten. */
+export const attachments = sqliteTable(
+  "attachments",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    messageId: integer("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    dateiname: text("dateiname").notNull(),
+    mime: text("mime").notNull(),
+    groesseBytes: integer("groesse_bytes").notNull(),
+    /** Relativer Pfad unterhalb des Datenordners (z. B. files/2026/08/abc.png). */
+    pfad: text("pfad").notNull(),
+  },
+  (t) => [index("idx_attachments_message").on(t.messageId)],
+);
+
+export type SessionRow = typeof sessions.$inferSelect;
+export type MessageRow = typeof messages.$inferSelect;
+export type AttachmentRow = typeof attachments.$inferSelect;
+
+/** Verwaltete KI-Modelle (docs/02 §4): Nutzer pflegt, welche Modelle wo auftauchen. */
+export const models = sqliteTable(
+  "models",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** text | bild | embedding */
+    typ: text("typ").notNull(),
+    provider: text("provider").notNull(),
+    technischerName: text("technischer_name").notNull(),
+    anzeigename: text("anzeigename").notNull(),
+    reihenfolge: integer("reihenfolge").notNull().default(0),
+    aktiv: integer("aktiv", { mode: "boolean" }).notNull().default(true),
+    websuche: integer("websuche", { mode: "boolean" }).notNull().default(false),
+    vision: integer("vision", { mode: "boolean" }).notNull().default(false),
+    maxEingabebilder: integer("max_eingabebilder").notNull().default(0),
+  },
+  (t) => [index("idx_models_typ_reihenfolge").on(t.typ, t.reihenfolge)],
+);
+
+export type ModelRow = typeof models.$inferSelect;
+export type ModelEintrag = typeof models.$inferInsert;
+
+/** Vorschlags-Chips je Bereich (docs/02 §4, Merkulys AdminParameter-Muster). */
+export const suggestions = sqliteTable(
+  "suggestions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** Bereich = Ziel der Start-Eingabekarte (chat, url, bild, …). */
+    bereich: text("bereich").notNull(),
+    text: text("text").notNull(),
+    reihenfolge: integer("reihenfolge").notNull().default(0),
+    aktiv: integer("aktiv", { mode: "boolean" }).notNull().default(true),
+  },
+  (t) => [index("idx_suggestions_bereich").on(t.bereich, t.reihenfolge)],
+);
+
+export type SuggestionRow = typeof suggestions.$inferSelect;
+
+/** Prompt-Vorlagen (docs/02 §4): Name, Text mit {Platzhaltern}, Kategorie. */
+export const prompts = sqliteTable(
+  "prompts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    inhalt: text("text").notNull(),
+    kategorie: text("kategorie").notNull().default("Allgemein"),
+  },
+  (t) => [index("idx_prompts_kategorie").on(t.kategorie, t.name)],
+);
+
+export type PromptRow = typeof prompts.$inferSelect;
