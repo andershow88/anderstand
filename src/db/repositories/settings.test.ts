@@ -40,6 +40,7 @@ describe("Migrationen (node:sqlite)", () => {
       "0010_chunks-unique",
       "0011_voice",
       "0012_voice-seed",
+      "0013_mail",
     ]);
   });
 });

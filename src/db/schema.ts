@@ -274,3 +274,30 @@ export const soundtracks = sqliteTable("soundtracks", {
 });
 
 export type SoundtrackRow = typeof soundtracks.$inferSelect;
+
+/** Mailassistent (6.5): importierte .msg-Mails – Metadaten + Text, Anhänge nur als Metadaten. */
+export const mailMessages = sqliteTable(
+  "mail_messages",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    betreff: text("betreff").notNull(),
+    absenderName: text("absender_name").notNull().default(""),
+    absenderAdresse: text("absender_adresse").notNull().default(""),
+    an: text("an").notNull().default(""),
+    cc: text("cc").notNull().default(""),
+    empfangenAm: integer("empfangen_am", { mode: "timestamp_ms" }),
+    /** hoch | normal | niedrig */
+    prioritaet: text("prioritaet").notNull().default("normal"),
+    inhalt: text("inhalt").notNull(),
+    /** JSON-Array [{name, groesseBytes}] – Anhang-Inhalte werden nie importiert. */
+    anhaenge: text("anhaenge").notNull().default("[]"),
+    /** offen | erledigt */
+    status: text("status").notNull().default("offen"),
+    wichtig: integer("wichtig", { mode: "boolean" }).notNull().default(false),
+    gelesen: integer("gelesen", { mode: "boolean" }).notNull().default(false),
+    importiertAm: integer("importiert_am", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("idx_mail_importiert").on(t.importiertAm)],
+);
+
+export type MailRow = typeof mailMessages.$inferSelect;
