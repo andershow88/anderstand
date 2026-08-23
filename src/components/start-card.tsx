@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowUpIcon, ChevronDownIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { ZIEL_ICONS } from "@/components/modul-icons";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ModellPicker } from "@/components/chat/modell-picker";
 import { useShellStore } from "@/app/shell-store";
 import { ZIELE, modulNachId, zielNachId, type ZielId } from "@/core/shell/module";
 import { useVorschlaege } from "@/app/vorschlaege";
@@ -163,19 +163,7 @@ export function StartCard() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span tabIndex={0} className="inline-flex">
-                <Button variant="ghost" size="sm" disabled aria-label="Modell wählen">
-                  <SparklesIcon />
-                  Modell
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              Modellwahl folgt mit der Modellverwaltung (Aufgabe 1.3).
-            </TooltipContent>
-          </Tooltip>
+          <ModellPicker />
 
           <Button
             size="icon-sm"

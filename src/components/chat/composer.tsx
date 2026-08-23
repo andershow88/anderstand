@@ -32,7 +32,7 @@ export function Composer({
   autoFokus = true,
 }: {
   laeuft: boolean;
-  onSenden: (text: string, bilder: NeuerBildAnhang[], websuche: boolean) => void;
+  onSenden: (text: string, bilder: NeuerBildAnhang[], websuche: boolean) => Promise<unknown>;
   onStopp: () => void;
   autoFokus?: boolean;
 }) {
@@ -58,8 +58,11 @@ export function Composer({
   const modell =
     (modelle.data ?? []).find((m) => m.technischerName === standard.data) ??
     (modelle.data ?? [])[0];
-  const visionAktiv = (modell?.vision ?? false) && !websuche;
   const websucheMoeglich = modell?.websuche ?? false;
+  // Abgeleitet statt State-Reset: Der Schalter darf einen Modellwechsel nicht überleben,
+  // sonst ginge die Anfrage mit fremdem Modellnamen an die OpenAI-Responses-API.
+  const websucheAktiv = websuche && websucheMoeglich;
+  const visionAktiv = (modell?.vision ?? false) && !websucheAktiv;
 
   // /-Schnellzugriff auf Prompt-Vorlagen (1.8)
   const prompts = usePrompts();
@@ -127,14 +130,20 @@ export function Composer({
     }
   }
 
-  function wirklichSenden() {
+  async function wirklichSenden() {
     const inhalt = text.trim();
+    const mitgeben = websucheAktiv ? [] : bilder;
     setWarnung(null);
     setText("");
-    const mitgeben = bilder;
     setBilder([]);
-    onSenden(inhalt, websuche ? [] : mitgeben, websuche);
     feld.current?.focus();
+    try {
+      await onSenden(inhalt, mitgeben, websucheAktiv);
+    } catch {
+      // Der Screen zeigt den Fehler an – die Eingabe darf dabei nicht verloren gehen
+      setText(inhalt);
+      setBilder(mitgeben);
+    }
   }
 
   function senden() {
@@ -148,11 +157,11 @@ export function Composer({
         return;
       }
     }
-    wirklichSenden();
+    void wirklichSenden();
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (schraegstrich && vorlagen.length > 0 && event.key === "Tab") {
+    if (schraegstrich && vorlagen.length > 0 && event.key === "Tab" && !event.shiftKey) {
       event.preventDefault();
       vorlageEinfuegen(vorlagen[0].inhalt);
       return;
@@ -211,7 +220,7 @@ export function Composer({
             <Button size="sm" variant="outline" onClick={() => setWarnung(null)}>
               Bearbeiten
             </Button>
-            <Button size="sm" onClick={wirklichSenden}>
+            <Button size="sm" onClick={() => void wirklichSenden()}>
               Trotzdem senden
             </Button>
           </div>
@@ -279,11 +288,16 @@ export function Composer({
         <ModellPicker />
         {websucheMoeglich && (
           <Button
-            variant={websuche ? "secondary" : "ghost"}
+            variant={websucheAktiv ? "secondary" : "ghost"}
             size="sm"
-            aria-pressed={websuche}
+            aria-pressed={websucheAktiv}
             aria-label="Websuche umschalten"
-            title="Websuche: aktuelle Informationen aus dem Web (ohne Bild-Anhänge)"
+            disabled={bilder.length > 0}
+            title={
+              bilder.length > 0
+                ? "Websuche ist mit Bild-Anhängen nicht möglich – entferne die Bilder zuerst."
+                : "Websuche: aktuelle Informationen aus dem Web (ohne Bild-Anhänge)"
+            }
             onClick={() => setWebsuche((w) => !w)}
           >
             <GlobeIcon /> Websuche

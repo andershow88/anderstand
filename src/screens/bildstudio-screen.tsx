@@ -37,7 +37,10 @@ function GalerieKachel({ bild }: { bild: BildRow }) {
   });
 
   async function herunterladen() {
-    const ziel = await save({ defaultPath: `anderstand-bild-${bild.id}.png` });
+    const ziel = await save({
+      defaultPath: `anderstand-bild-${bild.id}.png`,
+      filters: [{ name: "PNG", extensions: ["png"] }],
+    });
     if (!ziel || !daten.data) return;
     // Binärdaten: über anhang_lesen geladen; export_schreiben erwartet Text → eigener Weg
     await invoke("bild_exportieren", { pfad: ziel, datenBase64: daten.data });

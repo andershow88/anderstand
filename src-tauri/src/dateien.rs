@@ -114,27 +114,54 @@ pub fn bildschirmfoto_aufnehmen(app: tauri::AppHandle) -> Result<Option<String>,
     }
 }
 
-/// Schreibt eine vom Nutzer per Speichern-Dialog gewählte Exportdatei (Text, UTF-8).
+/// Löscht eine Anhangsdatei unter files/ (Aufräumen beim Verlauf-Löschen).
+/// Bereits fehlende Dateien gelten als erledigt.
 #[tauri::command]
-pub fn export_schreiben(pfad: String, inhalt: String) -> Result<(), String> {
-    let ziel = std::path::Path::new(&pfad);
+pub fn anhang_loeschen(app: tauri::AppHandle, pfad: String) -> Result<(), String> {
+    pruefe_relativpfad(&pfad)?;
+    let ziel = datenordner(&app)?.join(&pfad);
+    match fs::remove_file(&ziel) {
+        Ok(()) => Ok(()),
+        Err(f) if f.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(f) => Err(format!("Anhang nicht löschbar: {f}")),
+    }
+}
+
+/// Export-Ziele absichern: absolut UND mit erwarteter Endung – der Command ist aus
+/// der WebView aufrufbar und soll keine beliebigen Dateien überschreiben können.
+fn pruefe_exportziel(pfad: &str, endungen: &[&str]) -> Result<(), String> {
+    let ziel = std::path::Path::new(pfad);
     if !ziel.is_absolute() {
         return Err("Ungültiger Zielpfad.".to_string());
     }
-    fs::write(ziel, inhalt).map_err(|e| format!("Export nicht speicherbar: {e}"))
+    let endung = ziel
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase());
+    match endung {
+        Some(e) if endungen.contains(&e.as_str()) => Ok(()),
+        _ => Err(format!(
+            "Ungültige Dateiendung – erlaubt: {}.",
+            endungen.join(", ")
+        )),
+    }
+}
+
+/// Schreibt eine vom Nutzer per Speichern-Dialog gewählte Exportdatei (Text, UTF-8).
+#[tauri::command]
+pub fn export_schreiben(pfad: String, inhalt: String) -> Result<(), String> {
+    pruefe_exportziel(&pfad, &["json", "csv"])?;
+    fs::write(&pfad, inhalt).map_err(|e| format!("Export nicht speicherbar: {e}"))
 }
 
 /// Schreibt ein Galerie-Bild (Base64) an einen vom Nutzer gewählten Pfad.
 #[tauri::command]
 pub fn bild_exportieren(pfad: String, daten_base64: String) -> Result<(), String> {
-    let ziel = std::path::Path::new(&pfad);
-    if !ziel.is_absolute() {
-        return Err("Ungültiger Zielpfad.".to_string());
-    }
+    pruefe_exportziel(&pfad, &["png", "jpg", "jpeg", "webp"])?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(daten_base64)
         .map_err(|_| "Bilddaten nicht lesbar.".to_string())?;
-    fs::write(ziel, bytes).map_err(|e| format!("Bild nicht speicherbar: {e}"))
+    fs::write(&pfad, bytes).map_err(|e| format!("Bild nicht speicherbar: {e}"))
 }
 
 fn zufalls_id() -> String {
@@ -176,6 +203,15 @@ mod tests {
         assert!(pruefe_relativpfad("files/../geheim").is_err());
         assert!(pruefe_relativpfad("/etc/passwd").is_err());
         assert!(pruefe_relativpfad("woanders/x.png").is_err());
+    }
+
+    #[test]
+    fn exportziele_brauchen_absolute_pfade_und_endung() {
+        assert!(pruefe_exportziel("/tmp/export.json", &["json", "csv"]).is_ok());
+        assert!(pruefe_exportziel("/tmp/Export.CSV", &["json", "csv"]).is_ok());
+        assert!(pruefe_exportziel("relativ.json", &["json", "csv"]).is_err());
+        assert!(pruefe_exportziel("/tmp/boese.sh", &["json", "csv"]).is_err());
+        assert!(pruefe_exportziel("/tmp/ohne-endung", &["json", "csv"]).is_err());
     }
 
     #[test]

@@ -32,9 +32,22 @@ export function ChatScreen() {
     websuche = false,
   ) {
     setFehler(null);
-    const ergebnis = await sendeNachricht(queryClient, "chat", sessionId, text, bilder, websuche);
-    if (sessionId === null) {
-      await navigate({ search: { session: ergebnis.sessionId }, replace: true });
+    try {
+      // Sofort nach der Sessionanlage navigieren: so ist die eigene Nachricht während
+      // der ersten Antwort sichtbar und streamingHier kann strikt vergleichen.
+      await sendeNachricht(
+        queryClient,
+        "chat",
+        sessionId,
+        text,
+        bilder,
+        websuche,
+        undefined,
+        (id) => void navigate({ search: { session: id }, replace: true }),
+      );
+    } catch (fehler) {
+      setFehler(fehler instanceof Error ? fehler.message : "Unbekannter Fehler.");
+      throw fehler; // Composer behält daraufhin die Eingabe
     }
   }
 
@@ -44,12 +57,12 @@ export function ChatScreen() {
       entwurfGesendet.current = true;
       const text = entwurf;
       setEntwurf("");
-      void senden(text);
+      senden(text).catch(() => {}); // Fehler zeigt das Banner über setFehler
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- bewusst nur beim ersten Rendern
   }, []);
 
-  const streamingHier = laufend && (sessionId === null || laufend.sessionId === sessionId);
+  const streamingHier = laufend !== null && laufend.sessionId === sessionId;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -75,7 +88,7 @@ export function ChatScreen() {
       )}
       <Composer
         laeuft={Boolean(streamingHier)}
-        onSenden={(text, bilder, websuche) => void senden(text, bilder, websuche)}
+        onSenden={(text, bilder, websuche) => senden(text, bilder, websuche)}
         onStopp={() => laufend?.abbrechen()}
       />
     </div>

@@ -39,6 +39,7 @@ import {
 import { useShellStore } from "@/app/shell-store";
 import { useVerlaeufe, useVerlaufLoeschen, useVerlaufUmbenennen } from "@/app/verlaeufe";
 import { gruppiere } from "@/core/chat/verlaufsgruppen";
+import { toast } from "sonner";
 import { sessionExportieren } from "@/lib/export";
 import type { ModulId } from "@/core/shell/module";
 import type { SessionRow } from "@/db/schema";
@@ -123,12 +124,20 @@ export function VerlaufsListe() {
                         </ContextMenuItem>
                         <ContextMenuSeparator />
                         <ContextMenuItem
-                          onSelect={() => void sessionExportieren(session.id, "json")}
+                          onSelect={() =>
+                            void sessionExportieren(session.id, "json").catch(() =>
+                              toast.error("Export fehlgeschlagen."),
+                            )
+                          }
                         >
                           Exportieren als JSON…
                         </ContextMenuItem>
                         <ContextMenuItem
-                          onSelect={() => void sessionExportieren(session.id, "csv")}
+                          onSelect={() =>
+                            void sessionExportieren(session.id, "csv").catch(() =>
+                              toast.error("Export fehlgeschlagen."),
+                            )
+                          }
                         >
                           Exportieren als CSV…
                         </ContextMenuItem>
@@ -164,6 +173,7 @@ export function VerlaufsListe() {
             autoFocus
             className="select-text"
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return; // IME
               if (e.key === "Enter" && neuerTitel.trim() && umbenennenVon) {
                 umbenennen.mutate({ id: umbenennenVon.id, titel: neuerTitel });
                 setUmbenennenVon(null);

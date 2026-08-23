@@ -44,6 +44,8 @@ export function useModellMutationen() {
     onSuccess: invalidieren,
   });
   const verschieben = useMutation({
+    // scope serialisiert schnelle Doppelklicks, damit sich Swaps nicht überlappen
+    scope: { id: "modelle-verschieben" },
     mutationFn: ({ id, richtung }: { id: number; richtung: "hoch" | "runter" }) =>
       modelleRepository().verschieben(id, richtung),
     onSuccess: invalidieren,

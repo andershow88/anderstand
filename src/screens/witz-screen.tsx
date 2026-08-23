@@ -57,7 +57,7 @@ export function WitzScreen() {
       )}
       <Composer
         laeuft={Boolean(streamingHier)}
-        onSenden={(text) => void senden(text)}
+        onSenden={(text) => senden(text)}
         onStopp={() => laufend?.abbrechen()}
       />
     </div>

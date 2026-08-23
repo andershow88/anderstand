@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use rusqlite::ffi::sqlite3_auto_extension;
 use rusqlite::types::{Value as SqlWert, ValueRef};
 use rusqlite::{params_from_iter, Connection, Row};
 use serde::Serialize;
 use serde_json::Value as Json;
+use sqlite_vec::sqlite3_vec_init;
 
 /// Dateiname; Debug-Builds nutzen eine eigene Datei, damit Entwicklung die echten Daten nicht berührt.
 pub const DATEINAME: &str = if cfg!(debug_assertions) {
@@ -58,6 +60,23 @@ impl From<std::io::Error> for DbFehler {
 /// Pfad der Datenbankdatei im Datenordner (`~/Library/Application Support/Anderstand/`).
 pub fn datenbank_pfad(datenordner: &Path) -> PathBuf {
     datenordner.join(DATEINAME)
+}
+
+/// Registriert sqlite-vec (vec_distance_cosine u. a.) für alle künftigen Verbindungen.
+// sqlite3_auto_extension verlangt einen rohen C-Funktionszeiger; sqlite3_vec_init ist
+// die offizielle Init-Funktion der statisch gelinkten Erweiterung (idempotent).
+#[allow(unsafe_code)]
+pub fn registriere_vec_erweiterung() {
+    type InitFn = unsafe extern "C" fn(
+        *mut rusqlite::ffi::sqlite3,
+        *mut *mut std::os::raw::c_char,
+        *const rusqlite::ffi::sqlite3_api_routines,
+    ) -> std::os::raw::c_int;
+    unsafe {
+        sqlite3_auto_extension(Some(std::mem::transmute::<*const (), InitFn>(
+            sqlite3_vec_init as *const (),
+        )));
+    }
 }
 
 /// Öffnet (und erzeugt bei Bedarf) die Datenbank samt Ordner und setzt die Pragmas.
@@ -211,6 +230,7 @@ mod tests {
     use super::*;
 
     fn speicher_db() -> Connection {
+        registriere_vec_erweiterung();
         let conn = Connection::open_in_memory().expect("In-Memory-DB");
         einrichten(&conn).expect("Pragmas");
         conn
@@ -315,6 +335,20 @@ mod tests {
                 "sollte abgewiesen werden: {sql}"
             );
         }
+    }
+
+    #[test]
+    fn sqlite_vec_ist_verfuegbar() {
+        let conn = speicher_db();
+        let distanz: f64 = conn
+            .query_row("SELECT vec_distance_cosine('[1, 0]', '[0, 1]')", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(
+            (distanz - 1.0).abs() < 1e-6,
+            "Kosinusdistanz orthogonaler Vektoren = 1"
+        );
     }
 
     #[test]

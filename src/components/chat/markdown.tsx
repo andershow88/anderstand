@@ -1,10 +1,43 @@
 // Markdown-Darstellung für Assistentenantworten: react-markdown + Shiki-Codeblöcke mit Kopieren.
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useEffect, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { createHighlighter, type Highlighter } from "shiki";
 import { Button } from "@/components/ui/button";
+import { oeffneImBrowser } from "@/lib/browser";
 import { cn } from "@/lib/utils";
+
+// Markiert Code innerhalb von <pre>: nur echter Inline-Code wird inline gerendert.
+const PreKontext = createContext(false);
+
+function MarkdownCode({ className, children }: { className?: string; children?: ReactNode }) {
+  const imPre = useContext(PreKontext);
+  if (!imPre) {
+    return <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{children}</code>;
+  }
+  const treffer = /language-(\w+)/.exec(className ?? "");
+  const code = String(children).replace(/\n$/, "");
+  return <CodeBlock sprache={treffer?.[1] ?? ""} code={code} />;
+}
+
+function MarkdownPre({ children }: { children?: ReactNode }) {
+  return <PreKontext.Provider value={true}>{children}</PreKontext.Provider>;
+}
+
+function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+  // Ohne Override würde die WebView selbst auf die externe Seite navigieren
+  return (
+    <a
+      href={href}
+      onClick={(event) => {
+        event.preventDefault();
+        if (href) void oeffneImBrowser(href);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
 
 const SPRACHEN = [
   "typescript",
@@ -106,22 +139,9 @@ export const Markdown = memo(function Markdown({ inhalt }: { inhalt: string }) {
     >
       <ReactMarkdown
         components={{
-          code(props) {
-            const { className, children } = props;
-            const treffer = /language-(\w+)/.exec(className ?? "");
-            const code = String(children).replace(/\n$/, "");
-            if (!treffer && !code.includes("\n")) {
-              return (
-                <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">
-                  {children as ReactNode}
-                </code>
-              );
-            }
-            return <CodeBlock sprache={treffer?.[1] ?? ""} code={code} />;
-          },
-          pre({ children }) {
-            return <>{children}</>;
-          },
+          code: MarkdownCode,
+          pre: MarkdownPre,
+          a: MarkdownLink,
         }}
       >
         {inhalt}

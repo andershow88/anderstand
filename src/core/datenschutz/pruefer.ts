@@ -25,9 +25,14 @@ function kurz(s: string): string {
 
 /** Prüft den Text (plus eine leerzeichenbereinigte Kopie für getrennt geschriebene
  *  IBANs/Telefonnummern). Liefert je Kategorie höchstens einen Fund. */
-export function pruefeSensibleDaten(text: string): Befund[] {
+// Ersatz für Merkulys 1-s-Regex-Timeout: sehr große Pastes nur am Anfang prüfen,
+// damit backtrackende Muster (z. B. EMAIL_RE) die UI nicht einfrieren.
+const MAX_PRUEFLAENGE = 20_000;
+
+export function pruefeSensibleDaten(eingabe: string): Befund[] {
   const befunde: Befund[] = [];
-  if (!text.trim()) return befunde;
+  if (!eingabe.trim()) return befunde;
+  const text = eingabe.length > MAX_PRUEFLAENGE ? eingabe.slice(0, MAX_PRUEFLAENGE) : eingabe;
   const kompakt = text.replace(/\s+/g, "");
 
   const nimm = (kategorie: string, treffer: RegExpMatchArray | null) => {

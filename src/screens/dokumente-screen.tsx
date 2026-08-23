@@ -92,7 +92,7 @@ export function DokumenteScreen() {
         )}
         <Composer
           laeuft={Boolean(streamingHier)}
-          onSenden={(text) => void sendeNachricht(queryClient, "dokument", sessionId, text)}
+          onSenden={(text) => sendeNachricht(queryClient, "dokument", sessionId, text)}
           onStopp={() => laufend?.abbrechen()}
         />
       </div>

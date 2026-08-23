@@ -2,6 +2,7 @@ import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { KostenPille } from "./kosten-pille";
 import { Markdown } from "./markdown";
+import { oeffneImBrowser } from "@/lib/browser";
 import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { sessionsRepository } from "@/app/verlaeufe";
@@ -100,8 +101,10 @@ function Blase({ nachricht, anhaenge }: { nachricht: MessageRow; anhaenge: Attac
             <li key={q.url}>
               <a
                 href={q.url}
-                target="_blank"
-                rel="noreferrer"
+                onClick={(event) => {
+                  event.preventDefault();
+                  void oeffneImBrowser(q.url);
+                }}
                 className="inline-flex max-w-64 items-center gap-1 truncate rounded-full border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
                 title={q.url}
               >
@@ -144,6 +147,18 @@ export function NachrichtenListe({
     anhaengeJeNachricht.set(a.messageId, [...(anhaengeJeNachricht.get(a.messageId) ?? []), a]);
   }
   useEffect(() => {
+    // Nur nachziehen, wenn der Nutzer ohnehin am Ende liest – Scrollen nach oben
+    // zum Nachlesen darf das Streaming nicht ständig zurückreißen.
+    let container: HTMLElement | null = null;
+    for (let e = ende.current?.parentElement ?? null; e; e = e.parentElement) {
+      if (e.scrollHeight > e.clientHeight + 1) {
+        container = e;
+        break;
+      }
+    }
+    if (container && container.scrollHeight - container.scrollTop - container.clientHeight > 120) {
+      return;
+    }
     ende.current?.scrollIntoView({ block: "end" });
   }, [nachrichten.length, laufenderText]);
 

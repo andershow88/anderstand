@@ -46,6 +46,14 @@ function verbrauchAus(usage: NonNullable<StreamChunk["usage"]>): TokenVerbrauch 
 }
 
 /** Deutsche Meldung für einen HTTP-Fehlerstatus – ohne Body-Text (kann Key-Fragmente enthalten). */
+/** Kanonischer Abbruch (Vertrag in chat.ts): Signal-Abbrüche immer als AbortError werfen,
+ *  denn plugin-http liefert beim Abbruch rohe Strings statt DOMExceptions. */
+export function abbruchFehler(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException("Abgebrochen", "AbortError");
+}
+
 export function fehlerMeldung(status: number, anbieter = "OpenAI"): string {
   if (status === 401 || status === 403) return `Der ${anbieter}-Key ist ungültig oder gesperrt.`;
   if (status === 404) return "Das gewählte Modell ist unter diesem Key nicht verfügbar.";
@@ -124,8 +132,8 @@ export class OpenAiProvider implements KiProvider {
         body: JSON.stringify(body),
         signal: optionen.signal,
       });
-    } catch (fehler) {
-      if (optionen.signal?.aborted) throw fehler;
+    } catch {
+      if (optionen.signal?.aborted) throw abbruchFehler(optionen.signal);
       throw new ChatFehler(
         `${this.anbieterName} ist nicht erreichbar – bitte Internetverbindung prüfen.`,
       );
@@ -155,11 +163,7 @@ export class OpenAiProvider implements KiProvider {
         } catch (fehler) {
           // Kanonischer Abbruch (Vertrag in chat.ts): Signal-Abbrüche als AbortError,
           // alles andere (Plugin liefert teils nackte Strings) als ChatFehler.
-          if (optionen.signal?.aborted) {
-            throw optionen.signal.reason instanceof Error
-              ? optionen.signal.reason
-              : new DOMException("Abgebrochen", "AbortError");
-          }
+          if (optionen.signal?.aborted) throw abbruchFehler(optionen.signal);
           void fehler;
           throw new ChatFehler(
             "Die Verbindung zu OpenAI wurde unterbrochen – Antwort unvollständig.",

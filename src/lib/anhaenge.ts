@@ -66,6 +66,12 @@ export async function anhangSpeichern(anhang: NeuerBildAnhang): Promise<string> 
   });
 }
 
+/** Löscht eine Anhangsdatei unter files/ (Aufräumen beim Verlauf-Löschen). */
+export async function anhangLoeschen(pfad: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("anhang_loeschen", { pfad });
+}
+
 export async function anhangLesen(pfad: string): Promise<Uint8Array> {
   if (!isTauri()) throw new Error("Anhänge sind nur in der App verfügbar.");
   return base64ZuBytes(await invoke<string>("anhang_lesen", { pfad }));

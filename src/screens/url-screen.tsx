@@ -104,7 +104,7 @@ export function UrlScreen() {
         )}
         <Composer
           laeuft={Boolean(streamingHier)}
-          onSenden={(text) => void sendeNachricht(queryClient, "url", sessionId, text)}
+          onSenden={(text) => sendeNachricht(queryClient, "url", sessionId, text)}
           onStopp={() => laufend?.abbrechen()}
         />
       </div>

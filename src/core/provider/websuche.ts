@@ -8,7 +8,7 @@ import {
   type KiProvider,
   type Quelle,
 } from "./chat";
-import { fehlerMeldung, type FetchFn, type KeyQuelle } from "./openai";
+import { abbruchFehler, fehlerMeldung, type FetchFn, type KeyQuelle } from "./openai";
 import type { ProviderId } from "./provider";
 
 export const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
@@ -23,19 +23,26 @@ interface ResponsesAntwort {
       annotations?: { type?: string; url?: string; title?: string }[];
     }[];
   }[];
-  usage?: { input_tokens?: number; output_tokens?: number };
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    input_tokens_details?: { cached_tokens?: number };
+  };
 }
 
 /** Text und Quellen aus einer Responses-Antwort ziehen (reine Funktion, getestet). */
 export function extrahiereAntwort(daten: ResponsesAntwort): { text: string; quellen: Quelle[] } {
   const quellen: Quelle[] = [];
   const gesehen = new Set<string>();
-  let text = daten.output_text ?? "";
+  // Bevorzugt das Top-Level-Feld; sonst ALLE output_text-Teile konkatenieren,
+  // damit mehrteilige Antworten nicht nach dem ersten Teil abgeschnitten werden.
+  const topLevel = daten.output_text ?? "";
+  let text = topLevel;
   for (const item of daten.output ?? []) {
     // reasoning/web_search_call überspringen – nur message-Items tragen die Antwort
     if (item.type !== "message") continue;
     for (const teil of item.content ?? []) {
-      if (!text && teil.type === "output_text" && teil.text) text += teil.text;
+      if (!topLevel && teil.type === "output_text" && teil.text) text += teil.text;
       for (const a of teil.annotations ?? []) {
         if (a.type === "url_citation" && a.url) {
           const schluessel = a.url.toLowerCase();
@@ -92,8 +99,8 @@ export class OpenAiWebsucheProvider implements KiProvider {
         body: JSON.stringify(body),
         signal: optionen.signal,
       });
-    } catch (fehler) {
-      if (optionen.signal?.aborted) throw fehler;
+    } catch {
+      if (optionen.signal?.aborted) throw abbruchFehler(optionen.signal);
       throw new ChatFehler("OpenAI ist nicht erreichbar – bitte Internetverbindung prüfen.");
     }
     if (!antwort.ok) {
@@ -105,17 +112,19 @@ export class OpenAiWebsucheProvider implements KiProvider {
     try {
       daten = (await antwort.json()) as ResponsesAntwort;
     } catch {
+      if (optionen.signal?.aborted) throw abbruchFehler(optionen.signal);
       throw new ChatFehler("OpenAI hat eine unlesbare Antwort geliefert.");
     }
     const { text, quellen } = extrahiereAntwort(daten);
-    if (text) yield { art: "delta", text };
+    if (!text) throw new ChatFehler("OpenAI hat eine leere Antwort geliefert.");
+    yield { art: "delta", text };
     yield {
       art: "fertig",
       verbrauch: daten.usage
         ? {
             eingabe: daten.usage.input_tokens ?? 0,
             ausgabe: daten.usage.output_tokens ?? 0,
-            cacheTreffer: 0,
+            cacheTreffer: daten.usage.input_tokens_details?.cached_tokens ?? 0,
           }
         : null,
       quellen,

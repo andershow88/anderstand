@@ -71,6 +71,7 @@ export async function sendeNachricht(
   bilder: NeuerBildAnhang[] = [],
   websuche = false,
   titelOverride?: string,
+  onSessionErstellt?: (id: number) => void,
 ): Promise<SendeErgebnis> {
   const { technischerName: modell, provider: providerId } = await aktivesModell();
   const repo = sessionsRepository();
@@ -78,8 +79,13 @@ export async function sendeNachricht(
   const inhalt = text.trim();
   if (!inhalt) throw new Error("Leere Nachricht.");
   if (useChatStore.getState().laufend) throw new Error("Es läuft bereits eine Antwort.");
+  // Die Websuche läuft immer über die OpenAI-Responses-API – fremde Modellnamen lehnt sie ab
+  if (websuche && providerId !== "openai") {
+    throw new Error("Websuche ist nur mit einem OpenAI-Modell möglich (Einstellungen → Modelle).");
+  }
 
   const id = sessionId ?? (await repo.erstellen(kanal, titelOverride ?? inhalt));
+  if (sessionId === null) onSessionErstellt?.(id);
   const userNachrichtId = await repo.nachrichtAnhaengen(id, { rolle: "user", inhalt });
   // Bilder unter files/ ablegen; in der DB nur Metadaten (docs/02 §3)
   for (const bild of bilder) {

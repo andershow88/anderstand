@@ -7,14 +7,19 @@ import {
   type ChatOptionen,
   type KiProvider,
 } from "./chat";
-import { fehlerMeldung, type FetchFn, type KeyQuelle } from "./openai";
+import { abbruchFehler, fehlerMeldung, type FetchFn, type KeyQuelle } from "./openai";
 import type { ProviderId } from "./provider";
 
 export const GEMINI_BASIS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
 interface GeminiAntwort {
-  candidates?: { content?: { parts?: { text?: string }[] } }[];
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+  };
 }
 
 export class GeminiProvider implements KiProvider {
@@ -64,33 +69,74 @@ export class GeminiProvider implements KiProvider {
           signal: optionen.signal,
         },
       );
-    } catch (fehler) {
-      if (optionen.signal?.aborted) throw fehler;
+    } catch {
+      if (optionen.signal?.aborted) throw abbruchFehler(optionen.signal);
       throw new ChatFehler("Google Gemini ist nicht erreichbar – bitte Internetverbindung prüfen.");
     }
 
     if (!antwort.ok) {
-      await antwort.body?.cancel().catch(() => {});
-      // Gemini meldet ungültige Keys oft als HTTP 400
-      const status = antwort.status === 400 ? 401 : antwort.status;
-      throw new ChatFehler(fehlerMeldung(status, "Google Gemini"), antwort.status);
+      // Nur echte Key-Fehler als solche melden – Gemini nutzt HTTP 400 auch für
+      // Request-Fehler; der Grund steht im Fehlerbody (error.status/error.message).
+      let meldung = "";
+      let grund = "";
+      try {
+        const fehlerDaten = (await antwort.json()) as {
+          error?: { message?: string; status?: string };
+        };
+        meldung = fehlerDaten.error?.message ?? "";
+        grund = fehlerDaten.error?.status ?? "";
+      } catch {
+        await antwort.body?.cancel().catch(() => {});
+      }
+      const keyFehler =
+        antwort.status === 401 ||
+        antwort.status === 403 ||
+        grund === "UNAUTHENTICATED" ||
+        meldung.includes("API_KEY_INVALID") ||
+        meldung.includes("API key");
+      if (keyFehler) throw new ChatFehler(fehlerMeldung(401, "Google Gemini"), antwort.status);
+      throw new ChatFehler(
+        meldung
+          ? `Google Gemini: HTTP ${antwort.status} – ${meldung.slice(0, 200)}`
+          : fehlerMeldung(antwort.status, "Google Gemini"),
+        antwort.status,
+      );
     }
 
     let daten: GeminiAntwort;
     try {
       daten = (await antwort.json()) as GeminiAntwort;
     } catch {
+      if (optionen.signal?.aborted) throw abbruchFehler(optionen.signal);
       throw new ChatFehler("Google Gemini hat eine unlesbare Antwort geliefert.");
     }
     const text = (daten.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
-    if (text) yield { art: "delta", text };
+    if (!text) {
+      // Leere Antworten nicht als Erfolg durchreichen: Grund benennen (Safety, Token-Limit …)
+      const grund = daten.promptFeedback?.blockReason ?? daten.candidates?.[0]?.finishReason;
+      if (daten.promptFeedback?.blockReason || grund === "SAFETY") {
+        throw new ChatFehler("Google Gemini hat die Antwort aus Sicherheitsgründen blockiert.");
+      }
+      if (grund === "MAX_TOKENS") {
+        throw new ChatFehler(
+          "Google Gemini hat das Token-Limit erreicht, bevor Text erzeugt wurde.",
+        );
+      }
+      throw new ChatFehler(
+        grund
+          ? `Google Gemini hat eine leere Antwort geliefert (${grund}).`
+          : "Google Gemini hat eine leere Antwort geliefert.",
+      );
+    }
+    yield { art: "delta", text };
     const usage = daten.usageMetadata;
     yield {
       art: "fertig",
       verbrauch: usage
         ? {
             eingabe: usage.promptTokenCount ?? 0,
-            ausgabe: usage.candidatesTokenCount ?? 0,
+            // Thinking-Modelle rechnen Denk-Tokens als Ausgabe ab
+            ausgabe: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
             cacheTreffer: 0,
           }
         : null,

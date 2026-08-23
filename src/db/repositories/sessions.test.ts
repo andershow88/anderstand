@@ -45,6 +45,20 @@ describe("SessionsRepository", () => {
     expect((await repo.nachId(id))?.aktualisiertAm.toISOString()).toBe("2026-08-23T12:00:00.000Z");
   });
 
+  it("liefert die Anhangspfade einer Session zum Aufräumen der Dateien", async () => {
+    const id = await repo.erstellen("chat", "Mit Anhang");
+    const nachrichtId = await repo.nachrichtAnhaengen(id, { rolle: "user", inhalt: "Bild" });
+    await repo.anhangSpeichern(nachrichtId, {
+      dateiname: "foto.png",
+      mime: "image/png",
+      groesseBytes: 3,
+      pfad: "files/2026/08/foto.png",
+    });
+    const fremd = await repo.erstellen("chat", "Ohne Anhang");
+    expect(await repo.anhangPfade(id)).toEqual(["files/2026/08/foto.png"]);
+    expect(await repo.anhangPfade(fremd)).toEqual([]);
+  });
+
   it("löscht Sessions samt Nachrichten und Anhängen (CASCADE)", async () => {
     const id = await repo.erstellen("chat", "Weg damit");
     const nachrichtId = await repo.nachrichtAnhaengen(id, { rolle: "user", inhalt: "Inhalt" });
@@ -98,6 +112,15 @@ describe("Hilfsfunktionen", () => {
     const lang = "x".repeat(80);
     expect(kuerzeTitel(lang)).toHaveLength(60);
     expect(kuerzeTitel(lang).endsWith("…")).toBe(true);
+  });
+
+  it("zerteilt beim Kürzen keine Surrogatpaare (Tauri-IPC lehnt kaputte Strings ab)", () => {
+    // Emoji genau an der Schnittkante (Position 58/59): astrale Zeichen sind 2 UTF-16-Einheiten
+    const titel = kuerzeTitel(`${"a".repeat(58)}😀 und noch viel mehr Text dahinter`);
+    // encodeURIComponent wirft URIError bei einsamen Surrogaten (Ersatz für isWellFormed, lib < es2024)
+    expect(() => encodeURIComponent(titel)).not.toThrow();
+    expect(titel.endsWith("…")).toBe(true);
+    expect(JSON.stringify(titel).includes("\\ud")).toBe(false);
   });
 
   it("baut sichere FTS-Anfragen", () => {

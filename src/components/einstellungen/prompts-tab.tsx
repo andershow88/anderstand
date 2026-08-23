@@ -50,7 +50,7 @@ export function PromptsTab() {
           />
           <p className="text-xs text-muted-foreground">
             Platzhalter in geschweiften Klammern, z. B. {"{Text}"} – sie bleiben beim Einfügen
-            stehen und werden vor dem Senden ausgefüllt.
+            stehen; ersetze sie vor dem Senden selbst.
           </p>
         </div>
         <Button

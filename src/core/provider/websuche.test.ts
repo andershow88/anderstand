@@ -33,6 +33,23 @@ describe("extrahiereAntwort", () => {
   it("bevorzugt output_text auf oberster Ebene", () => {
     expect(extrahiereAntwort({ output_text: "Direkt" }).text).toBe("Direkt");
   });
+
+  it("konkateniert alle output_text-Teile über mehrere message-Items", () => {
+    const daten = {
+      output: [
+        { type: "message", content: [{ type: "output_text", text: "Teil 1. " }] },
+        { type: "web_search_call" },
+        {
+          type: "message",
+          content: [
+            { type: "output_text", text: "Teil 2. " },
+            { type: "output_text", text: "Teil 3." },
+          ],
+        },
+      ],
+    };
+    expect(extrahiereAntwort(daten).text).toBe("Teil 1. Teil 2. Teil 3.");
+  });
 });
 
 describe("OpenAiWebsucheProvider", () => {
@@ -81,6 +98,44 @@ describe("OpenAiWebsucheProvider", () => {
       art: "fertig",
       verbrauch: { eingabe: 5, ausgabe: 9, cacheTreffer: 0 },
       quellen: [{ titel: "Q", url: "https://q.de" }],
+    });
+  });
+
+  it("wirft bei leerer Antwort und übernimmt gecachte Eingabe-Tokens", async () => {
+    const leer = new OpenAiWebsucheProvider(
+      async () => new Response(JSON.stringify({ output: [] }), { status: 200 }),
+      async () => "sk",
+    );
+    await expect(
+      (async () => {
+        for await (const e of leer.chat([{ rolle: "user", inhalt: "Hi" }], { modell: "m" })) {
+          void e;
+        }
+      })(),
+    ).rejects.toThrow(/leere Antwort/);
+
+    const mitCache = new OpenAiWebsucheProvider(
+      async () =>
+        new Response(
+          JSON.stringify({
+            output_text: "Hi",
+            usage: {
+              input_tokens: 10,
+              output_tokens: 2,
+              input_tokens_details: { cached_tokens: 7 },
+            },
+          }),
+          { status: 200 },
+        ),
+      async () => "sk",
+    );
+    const ereignisse = [];
+    for await (const e of mitCache.chat([{ rolle: "user", inhalt: "Hi" }], { modell: "m" })) {
+      ereignisse.push(e);
+    }
+    expect(ereignisse.at(-1)).toMatchObject({
+      art: "fertig",
+      verbrauch: { eingabe: 10, ausgabe: 2, cacheTreffer: 7 },
     });
   });
 

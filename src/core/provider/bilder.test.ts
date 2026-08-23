@@ -44,7 +44,10 @@ describe("Bild-Anhänge in den Adaptern (1.5)", () => {
     const provider = new GeminiProvider(
       async (_url, init) => {
         body = JSON.parse(String(init.body));
-        return new Response(JSON.stringify({ candidates: [] }), { status: 200 });
+        return new Response(
+          JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }),
+          { status: 200 },
+        );
       },
       async () => "k",
     );

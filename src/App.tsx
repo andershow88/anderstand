@@ -7,6 +7,7 @@ import { installShortcuts } from "@/app/shortcuts";
 import { useShellStore } from "@/app/shell-store";
 import { ThemeProvider } from "@/app/theme-provider";
 import type { ThemeSpeicher } from "@/app/theme-speicher";
+import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ThemeChoice } from "@/core/theme/theme";
 import { modulNachId } from "@/core/shell/module";
@@ -59,6 +60,7 @@ export default function App({
       <ThemeProvider anfangswahl={anfangsTheme} speicher={themeSpeicher}>
         <TooltipProvider delayDuration={300}>
           <RouterProvider router={router} />
+          <Toaster position="bottom-right" theme="system" />
         </TooltipProvider>
       </ThemeProvider>
     </QueryClientProvider>

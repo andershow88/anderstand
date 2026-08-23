@@ -16,8 +16,17 @@ pub const GEMINI_MODELS_URL: &str = "https://generativelanguage.googleapis.com/v
 /// Azure-Modelle-Endpunkt aus Endpoint + api-version (Merkuly nutzt bewusst /models,
 /// nicht /deployments – letzteres läuft hinter ARM und wirft Timeouts).
 pub fn azure_models_url(endpoint: &str, api_version: &str) -> String {
-    let basis = endpoint.trim_end_matches('/');
-    format!("{basis}/openai/models?api-version={api_version}")
+    let basis = endpoint.trim().trim_end_matches('/');
+    let roh = format!("{basis}/openai/models");
+    // Nutzereingaben trimmen und die api-version encodieren (Leerzeichen u. Ä.)
+    match reqwest::Url::parse(&roh) {
+        Ok(mut url) => {
+            url.query_pairs_mut()
+                .append_pair("api-version", api_version.trim());
+            url.to_string()
+        }
+        Err(_) => format!("{roh}?api-version={}", api_version.trim()),
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -176,6 +185,15 @@ mod tests {
         assert_eq!(
             azure_models_url("https://mein.openai.azure.com", "v1"),
             "https://mein.openai.azure.com/openai/models?api-version=v1"
+        );
+        // Nutzereingaben mit Leerzeichen werden getrimmt bzw. encodiert
+        assert_eq!(
+            azure_models_url(" https://mein.openai.azure.com ", " 2024-10-21 "),
+            "https://mein.openai.azure.com/openai/models?api-version=2024-10-21"
+        );
+        assert_eq!(
+            azure_models_url("https://mein.openai.azure.com", "a b"),
+            "https://mein.openai.azure.com/openai/models?api-version=a+b"
         );
     }
 }

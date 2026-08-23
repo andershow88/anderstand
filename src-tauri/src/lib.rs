@@ -4,6 +4,7 @@
 //! kann oder nativ besser geht (SQLite, Schlüsselbund, Dateisystem, OCR, Fenster).
 //! Die Fachlogik lebt UI-frei in `src/core/` (TypeScript) – siehe docs/02.
 
+mod browser;
 mod dateien;
 mod db;
 mod migrationen;
@@ -28,6 +29,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            db::registriere_vec_erweiterung();
             let ordner = app.path().data_dir()?.join(DATENORDNER);
             let pfad = db::datenbank_pfad(&ordner);
             let mut conn = db::oeffnen(&pfad)?;
@@ -57,6 +59,7 @@ pub fn run() {
             db::db_query,
             dateien::anhang_speichern,
             dateien::anhang_lesen,
+            dateien::anhang_loeschen,
             dateien::bildschirmfoto_aufnehmen,
             dateien::export_schreiben,
             dateien::bild_exportieren,
@@ -65,7 +68,8 @@ pub fn run() {
             schluesselbund::keychain_vorhanden,
             schluesselbund::keychain_delete,
             verbindungstest::provider_testen,
-            url_laden::url_laden
+            url_laden::url_laden,
+            browser::url_im_browser_oeffnen
         ])
         .run(tauri::generate_context!())
         .expect("Fehler beim Starten von Anderstand");

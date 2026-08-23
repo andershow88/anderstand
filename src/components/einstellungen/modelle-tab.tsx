@@ -103,8 +103,14 @@ export function ModelleTab() {
                 Websuche
                 <Switch
                   checked={m.websuche}
+                  disabled={m.provider !== "openai"}
                   onCheckedChange={(websuche) => aktualisieren.mutate({ id: m.id, websuche })}
                   aria-label={`Websuche für ${m.anzeigename}`}
+                  title={
+                    m.provider !== "openai"
+                      ? "Websuche läuft über die OpenAI-Responses-API und ist nur für OpenAI-Modelle möglich."
+                      : undefined
+                  }
                 />
               </label>
             )}
@@ -121,6 +127,7 @@ export function ModelleTab() {
                 variant="ghost"
                 size="icon-xs"
                 aria-label="Nach oben"
+                disabled={verschieben.isPending}
                 onClick={() => verschieben.mutate({ id: m.id, richtung: "hoch" })}
               >
                 <ArrowUpIcon />
@@ -129,6 +136,7 @@ export function ModelleTab() {
                 variant="ghost"
                 size="icon-xs"
                 aria-label="Nach unten"
+                disabled={verschieben.isPending}
                 onClick={() => verschieben.mutate({ id: m.id, richtung: "runter" })}
               >
                 <ArrowDownIcon />

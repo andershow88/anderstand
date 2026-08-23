@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import type { AppDb } from "../client";
 import { models, type ModelEintrag, type ModelRow } from "../schema";
 
@@ -54,13 +54,14 @@ export class ModelleRepository {
     const nachbar = richtung === "hoch" ? alle[index - 1] : alle[index + 1];
     if (!nachbar) return;
     const eigene = alle[index];
-    await this.db
-      .update(models)
-      .set({ reihenfolge: nachbar.reihenfolge })
-      .where(eq(models.id, eigene.id));
-    await this.db
-      .update(models)
-      .set({ reihenfolge: eigene.reihenfolge })
-      .where(eq(models.id, nachbar.id));
+    // Ein einzelnes UPDATE: über den SQLite-Proxy atomar, damit zwei schnelle Klicks
+    // keine doppelten reihenfolge-Werte hinterlassen können.
+    await this.db.run(sql`
+      UPDATE models
+      SET reihenfolge = CASE id
+        WHEN ${eigene.id} THEN ${nachbar.reihenfolge}
+        WHEN ${nachbar.id} THEN ${eigene.reihenfolge}
+      END
+      WHERE id IN (${eigene.id}, ${nachbar.id})`);
   }
 }

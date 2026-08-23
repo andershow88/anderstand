@@ -1,6 +1,9 @@
 // App-Service für Verläufe: Repository-Singleton + TanStack-Query-Hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { useChatStore } from "./chat-store";
 import { appDatenbank } from "./datenbank";
+import { anhangLoeschen } from "@/lib/anhaenge";
 import { SessionsRepository } from "@/db/repositories/sessions";
 
 let repo: SessionsRepository | undefined;
@@ -33,14 +36,25 @@ export function useVerlaufUmbenennen() {
     mutationFn: ({ id, titel }: { id: number; titel: string }) =>
       sessionsRepository().umbenennen(id, titel),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: VERLAEUFE_KEY }),
+    onError: () => toast.error("Verlauf konnte nicht umbenannt werden."),
   });
 }
 
 export function useVerlaufLoeschen() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => sessionsRepository().loeschen(id),
+    mutationFn: async (id: number) => {
+      // Läuft gerade eine Antwort in dieser Session, zuerst abbrechen
+      const laufend = useChatStore.getState().laufend;
+      if (laufend?.sessionId === id) laufend.abbrechen();
+      const repo = sessionsRepository();
+      // Anhangsdateien unter files/ mitlöschen – die DB-Cascade entfernt nur die Metadaten
+      const pfade = await repo.anhangPfade(id);
+      await Promise.all(pfade.map((pfad) => anhangLoeschen(pfad).catch(() => {})));
+      await repo.loeschen(id);
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: VERLAEUFE_KEY }),
+    onError: () => toast.error("Verlauf konnte nicht gelöscht werden."),
   });
 }
 

@@ -55,6 +55,16 @@ export class SessionsRepository {
     await this.db.delete(sessions).where(eq(sessions.id, id));
   }
 
+  /** Relativpfade aller Anhangsdateien einer Session – zum Aufräumen unter files/ vor dem Löschen. */
+  async anhangPfade(sessionId: number): Promise<string[]> {
+    const zeilen = await this.db
+      .select({ pfad: attachments.pfad })
+      .from(attachments)
+      .innerJoin(messages, eq(attachments.messageId, messages.id))
+      .where(eq(messages.sessionId, sessionId));
+    return zeilen.map((z) => z.pfad);
+  }
+
   async liste(kanal?: Kanal): Promise<SessionRow[]> {
     const abfrage = this.db.select().from(sessions);
     const zeilen = kanal ? await abfrage.where(eq(sessions.kanal, kanal)) : await abfrage;
@@ -132,7 +142,10 @@ export class SessionsRepository {
 /** Session-Titel: erste Zeile der Eingabe, auf 60 Zeichen gekürzt. */
 export function kuerzeTitel(text: string): string {
   const zeile = text.trim().split("\n")[0].trim() || "Neuer Verlauf";
-  return zeile.length <= 60 ? zeile : `${zeile.slice(0, 59).trimEnd()}…`;
+  // Codepoint-genau kürzen: .slice() auf UTF-16-Einheiten zerreißt Surrogatpaare,
+  // und unpaarige Surrogate lehnt die Tauri-IPC (serde_json) komplett ab.
+  const zeichen = Array.from(zeile);
+  return zeichen.length <= 60 ? zeile : `${zeichen.slice(0, 59).join("").trimEnd()}…`;
 }
 
 /** Baut eine sichere FTS5-Anfrage: jedes Wort in Anführungszeichen, mit Präfix-Stern. */
