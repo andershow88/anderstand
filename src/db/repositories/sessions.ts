@@ -43,6 +43,14 @@ export class SessionsRepository {
     return ergebnis.id;
   }
 
+  /** Wissensbasis (4.3): Dokument-Ids der letzten Antwort für den Folgefrage-Boost merken. */
+  async setzeLetzteDokIds(id: number, dokIds: number[]): Promise<void> {
+    await this.db
+      .update(sessions)
+      .set({ letzteDokIds: dokIds.length > 0 ? JSON.stringify(dokIds) : null })
+      .where(eq(sessions.id, id));
+  }
+
   async umbenennen(id: number, titel: string): Promise<void> {
     await this.db
       .update(sessions)

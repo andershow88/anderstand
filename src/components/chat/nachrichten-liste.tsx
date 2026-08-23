@@ -97,19 +97,26 @@ function Blase({ nachricht, anhaenge }: { nachricht: MessageRow; anhaenge: Attac
       </div>
       {quellen.length > 0 && (
         <ul className="flex max-w-[85%] flex-wrap gap-1.5 pl-1" aria-label="Quellen">
-          {quellen.map((q) => (
-            <li key={q.url}>
-              <a
-                href={q.url}
-                onClick={(event) => {
-                  event.preventDefault();
-                  void oeffneImBrowser(q.url);
-                }}
-                className="inline-flex max-w-64 items-center gap-1 truncate rounded-full border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
-                title={q.url}
-              >
-                {q.titel}
-              </a>
+          {quellen.map((q, i) => (
+            <li key={q.url || `${q.titel}-${i}`}>
+              {q.url ? (
+                <a
+                  href={q.url}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    void oeffneImBrowser(q.url);
+                  }}
+                  className="inline-flex max-w-64 items-center gap-1 truncate rounded-full border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                  title={q.url}
+                >
+                  {q.titel}
+                </a>
+              ) : (
+                // Wissensbasis-Quelle: lokales Dokument, nichts zu verlinken
+                <span className="inline-flex max-w-64 items-center gap-1 truncate rounded-full border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground">
+                  {q.titel}
+                </span>
+              )}
             </li>
           ))}
         </ul>

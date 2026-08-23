@@ -12,6 +12,8 @@ export interface ShellZustand {
   ziel: ZielId;
   /** Text der Start-Eingabekarte, der ins Zielmodul mitgenommen wird. */
   entwurf: string;
+  /** Wissensbasis-Verlauf, der beim nächsten Öffnen des Screens fortgesetzt werden soll. */
+  wissensbasisSession: number | null;
 }
 
 export interface ShellAktionen {
@@ -26,6 +28,7 @@ export interface ShellAktionen {
   setPaletteOffen: (offen: boolean) => void;
   setZiel: (ziel: ZielId) => void;
   setEntwurf: (entwurf: string) => void;
+  setWissensbasisSession: (id: number | null) => void;
 }
 
 export const SHELL_ANFANGSZUSTAND: ShellZustand = {
@@ -34,6 +37,7 @@ export const SHELL_ANFANGSZUSTAND: ShellZustand = {
   paletteOffen: false,
   ziel: STANDARD_ZIEL,
   entwurf: "",
+  wissensbasisSession: null,
 };
 
 export const useShellStore = create<ShellZustand & ShellAktionen>()((set) => ({
@@ -59,4 +63,5 @@ export const useShellStore = create<ShellZustand & ShellAktionen>()((set) => ({
   setPaletteOffen: (paletteOffen) => set({ paletteOffen }),
   setZiel: (ziel) => set({ ziel }),
   setEntwurf: (entwurf) => set({ entwurf }),
+  setWissensbasisSession: (wissensbasisSession) => set({ wissensbasisSession }),
 }));

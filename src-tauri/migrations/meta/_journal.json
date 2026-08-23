@@ -64,6 +64,13 @@
       "when": 1787510303364,
       "tag": "0008_bilder",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1787515807988,
+      "tag": "0009_wissensbasis",
+      "breakpoints": true
     }
   ]
 }

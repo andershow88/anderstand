@@ -73,6 +73,10 @@ export function VerlaufsListe() {
     const modul = KANAL_MODUL[session.kanal] ?? "chat";
     if (session.kanal === "chat") {
       void navigate({ to: "/chat", search: { session: session.id } });
+    } else if (session.kanal === "wissensbasis") {
+      // Wissensbasis-Verläufe können fortgesetzt werden (Folgefrage-Boost braucht die Session)
+      useShellStore.getState().setWissensbasisSession(session.id);
+      void navigate({ to: "/wissensbasis" as "/chat" });
     } else {
       void navigate({ to: `/${modul === "dokumente" ? "dokumente" : modul}` as "/chat" });
     }

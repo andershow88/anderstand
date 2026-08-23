@@ -13,6 +13,7 @@ const session: SessionRow = {
   kanal: "chat",
   titel: "Testverlauf",
   erstelltAm: new Date("2026-08-23T10:00:00.000Z"),
+  letzteDokIds: null,
   aktualisiertAm: new Date("2026-08-23T11:30:00.000Z"),
 };
 

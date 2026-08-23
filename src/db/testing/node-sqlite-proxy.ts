@@ -51,10 +51,29 @@ export function nodeSqliteProxy(db: DatabaseSync): SqlProxy {
   };
 }
 
+/** Nachbau von sqlite-vec' vec_distance_cosine für Tests: JSON-Text-Vektoren wie in der App. */
+export function vecFunktionenRegistrieren(db: DatabaseSync): void {
+  db.function("vec_distance_cosine", (a, b) => {
+    const va = JSON.parse(String(a)) as number[];
+    const vb = JSON.parse(String(b)) as number[];
+    if (va.length !== vb.length) throw new Error("Dimensionen passen nicht zusammen");
+    let dot = 0;
+    let na = 0;
+    let nb = 0;
+    for (let i = 0; i < va.length; i++) {
+      dot += va[i] * vb[i];
+      na += va[i] * va[i];
+      nb += vb[i] * vb[i];
+    }
+    return 1 - dot / (Math.sqrt(na) * Math.sqrt(nb));
+  });
+}
+
 /** Frische, migrierte Datenbank samt Proxy für Tests. */
 export function testDatenbank(): { db: DatabaseSync; proxy: SqlProxy } {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys=ON");
+  vecFunktionenRegistrieren(db);
   migrationenAnwenden(db);
   return { db, proxy: nodeSqliteProxy(db) };
 }

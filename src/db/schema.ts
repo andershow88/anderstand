@@ -48,6 +48,8 @@ export const sessions = sqliteTable(
     erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
     /** Zeitpunkt der letzten Nachricht – Sortier-/Gruppierungsgrundlage der Sidebar. */
     aktualisiertAm: integer("aktualisiert_am", { mode: "timestamp_ms" }).notNull(),
+    /** Wissensbasis (4.3): Dokument-Ids der letzten Antwort als JSON-Array (Folgefrage-Boost). */
+    letzteDokIds: text("letzte_dok_ids"),
   },
   (t) => [index("idx_sessions_kanal_aktualisiert").on(t.kanal, t.aktualisiertAm)],
 );
@@ -165,3 +167,72 @@ export const bilder = sqliteTable(
 );
 
 export type BildRow = typeof bilder.$inferSelect;
+
+/** Wissensbasis-Dokumente (4.1) – Originaldatei liegt unter files/, hier nur Metadaten. */
+export const documents = sqliteTable(
+  "documents",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    dateiname: text("dateiname").notNull(),
+    mime: text("mime"),
+    groesseBytes: integer("groesse_bytes").notNull().default(0),
+    seiten: integer("seiten"),
+    beschreibung: text("beschreibung"),
+    aktiv: integer("aktiv", { mode: "boolean" }).notNull().default(true),
+    /** neu | indiziert | fehler */
+    status: text("status").notNull().default("neu"),
+    statusMeldung: text("status_meldung"),
+    chunkAnzahl: integer("chunk_anzahl").notNull().default(0),
+    embeddingModell: text("embedding_modell"),
+    /** Relativpfad der Originaldatei unter files/ (Reindex, Aufräumen beim Löschen). */
+    pfad: text("pfad").notNull(),
+    hochgeladenAm: integer("hochgeladen_am", { mode: "timestamp_ms" }).notNull(),
+    indiziertAm: integer("indiziert_am", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("idx_documents_aktiv_hochgeladen").on(t.aktiv, t.hochgeladenAm)],
+);
+
+export type DocumentRow = typeof documents.$inferSelect;
+
+/** Wissensbasis-Chunks (4.2): Embedding als JSON-Array-Text – sqlite-vec liest TEXT direkt (ADR 0009). */
+export const chunks = sqliteTable(
+  "chunks",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    documentId: integer("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    chunkIndex: integer("chunk_index").notNull(),
+    /** Geschätzte PDF-Startseite (linear über die Textposition, Merkuly-Muster). */
+    seiteVon: integer("seite_von"),
+    inhalt: text("inhalt").notNull(),
+    textLaenge: integer("text_laenge").notNull().default(0),
+    embedding: text("embedding").notNull(),
+    erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("idx_chunks_document").on(t.documentId, t.chunkIndex)],
+);
+
+export type ChunkRow = typeof chunks.$inferSelect;
+
+/** Hintergrund-Jobs (docs/02 §4): sichtbar und abbrechbar (4.1). */
+export const jobs = sqliteTable(
+  "jobs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** z. B. wissensbasis-index */
+    typ: text("typ").notNull(),
+    /** laeuft | fertig | fehler | abgebrochen */
+    status: text("status").notNull().default("laeuft"),
+    /** 0–100 */
+    fortschritt: integer("fortschritt").notNull().default(0),
+    meldung: text("meldung"),
+    /** Freier Bezug, z. B. die Dokument-Id als Text. */
+    kontext: text("kontext"),
+    erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
+    aktualisiertAm: integer("aktualisiert_am", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("idx_jobs_status_erstellt").on(t.status, t.erstelltAm)],
+);
+
+export type JobRow = typeof jobs.$inferSelect;

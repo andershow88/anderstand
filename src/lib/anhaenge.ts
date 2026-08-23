@@ -66,6 +66,12 @@ export async function anhangSpeichern(anhang: NeuerBildAnhang): Promise<string> 
   });
 }
 
+/** Speichert beliebige Datei-Bytes unter files/ und liefert den Relativpfad (z. B. Wissensbasis). */
+export async function dateiSpeichern(dateiname: string, bytes: Uint8Array): Promise<string> {
+  if (!isTauri()) throw new Error("Dateien sind nur in der App verfügbar.");
+  return invoke<string>("anhang_speichern", { dateiname, datenBase64: bytesZuBase64(bytes) });
+}
+
 /** Löscht eine Anhangsdatei unter files/ (Aufräumen beim Verlauf-Löschen). */
 export async function anhangLoeschen(pfad: string): Promise<void> {
   if (!isTauri()) return;

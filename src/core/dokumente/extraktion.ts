@@ -24,21 +24,25 @@ export function erkenneDateityp(dateiname: string): Dateityp | null {
   return null;
 }
 
-function begrenze(text: string, pdfSeiten: number | null): ExtraktionsErgebnis {
+function begrenze(
+  text: string,
+  pdfSeiten: number | null,
+  maxZeichen = MAX_DOKUMENT_ZEICHEN,
+): ExtraktionsErgebnis {
   const glatt = text
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  const gekuerzt = glatt.length > MAX_DOKUMENT_ZEICHEN;
+  const gekuerzt = glatt.length > maxZeichen;
   return {
-    text: gekuerzt ? `${glatt.slice(0, MAX_DOKUMENT_ZEICHEN)}\n... (gekürzt)` : glatt,
+    text: gekuerzt ? `${glatt.slice(0, maxZeichen)}\n... (gekürzt)` : glatt,
     zeichen: glatt.length,
     pdfSeiten,
     gekuerzt,
   };
 }
 
-async function ausPdf(bytes: Uint8Array): Promise<ExtraktionsErgebnis> {
+async function ausPdf(bytes: Uint8Array, maxZeichen?: number): Promise<ExtraktionsErgebnis> {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const ladeauftrag = pdfjs.getDocument({ data: bytes.slice(), useSystemFonts: true });
   const dokument = await ladeauftrag.promise;
@@ -53,23 +57,24 @@ async function ausPdf(bytes: Uint8Array): Promise<ExtraktionsErgebnis> {
       const inhalt = await (await dokument.getPage(seite)).getTextContent();
       teile.push(inhalt.items.map((eintrag) => ("str" in eintrag ? eintrag.str : "")).join(" "));
     }
-    return begrenze(teile.join("\n\n"), dokument.numPages);
+    return begrenze(teile.join("\n\n"), dokument.numPages, maxZeichen);
   } finally {
     await ladeauftrag.destroy();
   }
 }
 
-async function ausDocx(bytes: Uint8Array): Promise<ExtraktionsErgebnis> {
+async function ausDocx(bytes: Uint8Array, maxZeichen?: number): Promise<ExtraktionsErgebnis> {
   const mammoth = await import("mammoth");
   const ergebnis = await mammoth.extractRawText({
     arrayBuffer: bytes.slice().buffer as ArrayBuffer,
   });
-  return begrenze(ergebnis.value, null);
+  return begrenze(ergebnis.value, null, maxZeichen);
 }
 
 export async function extrahiereText(
   dateiname: string,
   bytes: Uint8Array,
+  maxZeichen = MAX_DOKUMENT_ZEICHEN,
 ): Promise<ExtraktionsErgebnis> {
   if (bytes.byteLength === 0) throw new Error("Die Datei ist leer.");
   if (bytes.byteLength > MAX_DATEI_BYTES) {
@@ -79,7 +84,7 @@ export async function extrahiereText(
   if (!typ) {
     throw new Error("Dateityp wird nicht unterstützt. Erlaubt: PDF, DOCX, TXT, MD.");
   }
-  if (typ === "pdf") return ausPdf(bytes);
-  if (typ === "docx") return ausDocx(bytes);
-  return begrenze(new TextDecoder("utf-8").decode(bytes), null);
+  if (typ === "pdf") return ausPdf(bytes, maxZeichen);
+  if (typ === "docx") return ausDocx(bytes, maxZeichen);
+  return begrenze(new TextDecoder("utf-8").decode(bytes), null, maxZeichen);
 }
