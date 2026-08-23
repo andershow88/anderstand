@@ -1,0 +1,25 @@
+/* Minimaler Grundzustand für das leere Fenster (Phase 0.1).
+   Wird in 0.2 durch Tailwind v4 + Theme-Tokens abgelöst. */
+:root {
+  color-scheme: light dark;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+html,
+body,
+#root,
+.app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: Canvas;
+  color: CanvasText;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}

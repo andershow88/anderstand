@@ -1,0 +1,3 @@
+# pnpm ≥ 10 führt Install-Skripte nur für freigegebene Pakete aus (esbuild: Binary-Check).
+allowBuilds:
+  esbuild: true

@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruefen-und-bauen:
+    name: Prüfen + Bauen (macOS, Apple Silicon)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: pnpm einrichten (Version aus package.json → packageManager)
+        uses: pnpm/action-setup@v4
+
+      - name: Node.js einrichten
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Rust (stable) einrichten
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust-Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Abhängigkeiten installieren
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint (ESLint)
+        run: pnpm lint
+
+      - name: Format-Gate (Prettier)
+        run: pnpm format:check
+
+      - name: Tests (Vitest)
+        run: pnpm test
+
+      - name: Format-Gate (rustfmt)
+        run: pnpm rust:fmt
+
+      - name: Lint (clippy)
+        run: pnpm rust:clippy
+
+      - name: Tests (cargo)
+        run: pnpm rust:test
+
+      - name: App + DMG bauen
+        run: pnpm tauri build --bundles app,dmg
+
+      - name: DMG als Artefakt ablegen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anderstand-dmg
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+pnpm-lock.yaml
+# Planungsdokumente bleiben wortgetreu (Tabellen nicht umformatieren)
+docs/

@@ -1,0 +1,26 @@
+[package]
+name = "anderstand"
+version = "0.1.0"
+description = "Anderstand – private macOS-App mit KI-Assistent Bütti"
+authors = ["Anderson Büttenbender"]
+edition = "2021"
+publish = false
+
+[lib]
+# Der Suffix `_lib` hält den Bibliotheksnamen vom Binary-Namen getrennt (Tauri-Konvention).
+name = "anderstand_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

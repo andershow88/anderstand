@@ -1,0 +1,35 @@
+# Abhängigkeiten / Build-Output
+node_modules/
+dist/
+dist-ssr/
+src-tauri/target/
+src-tauri/gen/schemas/
+*.tsbuildinfo
+
+# Lokale Umgebung / Secrets – NIE ins Repo (Keys gehören in den Schlüsselbund)
+.env
+.env.*
+!.env.example
+*.local
+
+# Lokale Daten (Datenordner liegt unter ~/Library/Application Support/Anderstand/)
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+/files/
+/logs/
+*.log
+
+# Medien (Hintergrundmusik, Stimmen-Samples) – groß und privat
+/TRACK/
+*.mp3
+*.wav
+*.m4a
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.sw?
