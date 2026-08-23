@@ -51,6 +51,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
   "std",
   "CFCGTypes",
 ] }
+tauri-plugin-notification = "2.3.3"
 
 [lints.rust]
 unsafe_code = "warn"

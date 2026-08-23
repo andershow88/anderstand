@@ -11,7 +11,9 @@ import { useChatStore } from "./chat-store";
 import { sessionsRepository, VERLAEUFE_KEY } from "./verlaeufe";
 import { modelleRepository } from "./modelle";
 import { JOBS_KEY, jobAbbruchFreigeben, jobsRepository, registriereJobAbbruch } from "./jobs";
+import { toast } from "sonner";
 import { anhangLoeschen, anhangLesen, dateiSpeichern } from "@/lib/anhaenge";
+import { jobBenachrichtigung } from "@/lib/benachrichtigung";
 import { extrahiereText } from "@/core/dokumente/extraktion";
 import { chunken, schaetzeSeite } from "@/core/rag/chunker";
 import {
@@ -225,6 +227,8 @@ export async function indexieren(queryClient: QueryClient, dokumentId: number): 
 
     await dokumente.setzeIndiziert(dokumentId, teile.length, modell.technischerName);
     await jobs.abschliessen(jobId, "fertig");
+    toast.success(`„${dokument.dateiname}" ist indiziert (${teile.length} Chunks).`);
+    void jobBenachrichtigung("Wissensbasis", `„${dokument.dateiname}" ist fertig indiziert.`);
     await logEmbedding(providerId, modellName, true, tokensSumme, Date.now() - start);
   } catch (fehler) {
     const abgebrochen =
@@ -244,6 +248,11 @@ export async function indexieren(queryClient: QueryClient, dokumentId: number): 
         0,
       );
       await jobs.abschliessen(jobId, "fehler", meldung);
+      toast.error(`Indexierung von „${dokument.dateiname}" fehlgeschlagen.`);
+      void jobBenachrichtigung(
+        "Wissensbasis",
+        `Indexierung von „${dokument.dateiname}" fehlgeschlagen.`,
+      );
     }
     if (modellName) {
       await logEmbedding(providerId, modellName, false, tokensSumme, Date.now() - start);

@@ -12,6 +12,7 @@ mod migrationen;
 mod ocr;
 mod schluesselbund;
 mod sprach_token;
+mod system;
 mod url_laden;
 mod verbindungstest;
 
@@ -31,9 +32,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             db::registriere_vec_erweiterung();
             let ordner = app.path().data_dir()?.join(DATENORDNER);
+            // Restore-Kandidat aus 7.2 VOR dem Öffnen einspielen
+            system::restore_anwenden(&ordner);
             let pfad = db::datenbank_pfad(&ordner);
             let mut conn = db::oeffnen(&pfad)?;
             let neu = migrationen::migrieren(&mut conn)?;
@@ -80,6 +84,10 @@ pub fn run() {
             extern_werkzeuge::pdf_zu_office,
             extern_werkzeuge::pdf_zu_pdfa,
             sprach_token::azure_speech_token,
+            system::backup_erstellen,
+            system::restore_einspielen,
+            system::verwaiste_dateien_loeschen,
+            system::update_pruefen,
             verbindungstest::provider_testen,
             url_laden::url_laden,
             browser::url_im_browser_oeffnen

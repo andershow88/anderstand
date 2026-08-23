@@ -20,6 +20,7 @@ import { AuswertungScreen } from "@/screens/auswertung-screen";
 import { VoiceScreen } from "@/screens/voice-screen";
 import { MailScreen } from "@/screens/mail-screen";
 import { HandelsregisterScreen } from "@/screens/handelsregister-screen";
+import { SystemScreen } from "@/screens/system-screen";
 import { StartScreen } from "@/screens/start-screen";
 
 const wurzel = createRootRoute({ component: AppShell });
@@ -50,6 +51,7 @@ const SCREENS: Partial<Record<(typeof MODULE)[number]["id"], () => ReactNode>> =
   voice: () => <VoiceScreen />,
   mail: () => <MailScreen />,
   handelsregister: () => <HandelsregisterScreen />,
+  system: () => <SystemScreen />,
 };
 
 const modulRouten = MODULE.filter((m) => m.id !== "start" && m.id !== "chat").map((m) =>
