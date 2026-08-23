@@ -1,6 +1,6 @@
 [package]
 name = "anderstand"
-version = "0.1.0"
+version = "1.0.0"
 description = "Anderstand – private macOS-App mit KI-Assistent Bütti"
 authors = ["Anderson Büttenbender"]
 edition = "2021"
