@@ -101,14 +101,23 @@ function ProviderCard({
   const [fehler, setFehler] = useState<string | null>(null);
   const feldId = useId();
   const istAzure = provider.id === "azure-openai";
+  const istAzureSpeech = provider.id === "azure-speech";
+  const [region, setRegion] = useState("");
 
   useEffect(() => {
-    if (!istAzure) return;
-    void azureKonfiguration().then(({ endpoint, apiVersion }) => {
-      setEndpoint(endpoint ?? "");
-      setApiVersion(apiVersion);
-    });
-  }, [istAzure]);
+    if (istAzure) {
+      void azureKonfiguration().then(({ endpoint, apiVersion }) => {
+        setEndpoint(endpoint ?? "");
+        setApiVersion(apiVersion);
+      });
+    }
+    if (istAzureSpeech) {
+      void appSettings()
+        .get("provider.azure-speech.region")
+        .then((wert) => setRegion(wert ?? ""))
+        .catch(() => {});
+    }
+  }, [istAzure, istAzureSpeech]);
 
   async function aktion(arbeit: () => Promise<void>) {
     setBeschaeftigt(true);
@@ -135,6 +144,18 @@ function ProviderCard({
         </Badge>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
+        {istAzureSpeech && (
+          <Input
+            aria-label="Azure-Speech-Region"
+            placeholder="Region, z. B. germanywestcentral"
+            className="select-text font-mono text-xs"
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            onBlur={() => {
+              void appSettings().set("provider.azure-speech.region", region.trim().toLowerCase());
+            }}
+          />
+        )}
         {istAzure && (
           <div className="grid grid-cols-[1fr_180px] gap-2">
             <Input

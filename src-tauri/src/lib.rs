@@ -11,6 +11,7 @@ mod extern_werkzeuge;
 mod migrationen;
 mod ocr;
 mod schluesselbund;
+mod sprach_token;
 mod url_laden;
 mod verbindungstest;
 
@@ -78,6 +79,7 @@ pub fn run() {
             extern_werkzeuge::office_zu_pdf,
             extern_werkzeuge::pdf_zu_office,
             extern_werkzeuge::pdf_zu_pdfa,
+            sprach_token::azure_speech_token,
             verbindungstest::provider_testen,
             url_laden::url_laden,
             browser::url_im_browser_oeffnen

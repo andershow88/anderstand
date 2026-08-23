@@ -17,6 +17,7 @@ import { ModulPlatzhalter } from "@/screens/modul-platzhalter";
 import { WissensbasisScreen } from "@/screens/wissensbasis-screen";
 import { WerkzeugeScreen } from "@/screens/werkzeuge-screen";
 import { AuswertungScreen } from "@/screens/auswertung-screen";
+import { VoiceScreen } from "@/screens/voice-screen";
 import { StartScreen } from "@/screens/start-screen";
 
 const wurzel = createRootRoute({ component: AppShell });
@@ -44,6 +45,7 @@ const SCREENS: Partial<Record<(typeof MODULE)[number]["id"], () => ReactNode>> =
   wissensbasis: () => <WissensbasisScreen />,
   werkzeuge: () => <WerkzeugeScreen />,
   auswertung: () => <AuswertungScreen />,
+  voice: () => <VoiceScreen />,
 };
 
 const modulRouten = MODULE.filter((m) => m.id !== "start" && m.id !== "chat").map((m) =>

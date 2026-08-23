@@ -1,4 +1,14 @@
-import { CameraIcon, GlobeIcon, PaperclipIcon, ArrowUpIcon, SquareIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  CameraIcon,
+  GlobeIcon,
+  MicIcon,
+  PaperclipIcon,
+  SquareIcon,
+  XIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { diktatStarten, type DiktatSitzung } from "@/lib/diktat";
 import {
   useId,
   useRef,
@@ -53,6 +63,9 @@ export function Composer({
         .catch(() => null),
   });
   const [anhangFehler, setAnhangFehler] = useState<string | null>(null);
+  const [diktatAktiv, setDiktatAktiv] = useState(false);
+  const diktatSitzung = useRef<DiktatSitzung | null>(null);
+  const diktatBasis = useRef("");
   const feld = useRef<HTMLTextAreaElement>(null);
   const dateiWahl = useRef<HTMLInputElement>(null);
   const feldId = useId();
@@ -163,6 +176,35 @@ export function Composer({
       }
     }
     void wirklichSenden();
+  }
+
+  async function diktatUmschalten() {
+    if (diktatSitzung.current) {
+      const sitzung = diktatSitzung.current;
+      diktatSitzung.current = null;
+      setDiktatAktiv(false);
+      await sitzung.stopp();
+      return;
+    }
+    try {
+      diktatBasis.current = text ? `${text.trimEnd()} ` : "";
+      const sitzung = await diktatStarten(
+        (zwischenstand) => setText(`${diktatBasis.current}${zwischenstand}`),
+        (erkannt) => {
+          diktatBasis.current += erkannt;
+          setText(diktatBasis.current);
+        },
+        (meldung) => {
+          toast.error(meldung);
+          diktatSitzung.current = null;
+          setDiktatAktiv(false);
+        },
+      );
+      diktatSitzung.current = sitzung;
+      setDiktatAktiv(true);
+    } catch (fehler) {
+      toast.error(fehler instanceof Error ? fehler.message : "Diktat konnte nicht starten.");
+    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -291,6 +333,16 @@ export function Composer({
       </div>
       <div className="flex items-center gap-2 pt-1.5 pl-1">
         <ModellPicker />
+        <Button
+          variant={diktatAktiv ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-pressed={diktatAktiv}
+          aria-label={diktatAktiv ? "Diktat stoppen" : "Diktat starten"}
+          title="Diktat (Azure Speech): gesprochenen Text einfügen"
+          onClick={() => void diktatUmschalten()}
+        >
+          <MicIcon className={diktatAktiv ? "text-destructive" : undefined} />
+        </Button>
         {websucheMoeglich && (
           <Button
             variant={websucheAktiv ? "secondary" : "ghost"}

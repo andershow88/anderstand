@@ -38,6 +38,8 @@ describe("Migrationen (node:sqlite)", () => {
       "0008_bilder",
       "0009_wissensbasis",
       "0010_chunks-unique",
+      "0011_voice",
+      "0012_voice-seed",
     ]);
   });
 });

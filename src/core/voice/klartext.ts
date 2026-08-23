@@ -27,9 +27,32 @@ export function markdownZuKlartext(markdown: string): string {
       .join(", "),
   );
   text = text.replace(/^[ \t]*[:\-| ]+[ \t]*$/gm, "");
+  // Rohe URLs auf den Hostnamen reduzieren – niemand will Query-Strings hören
+  text = text.replace(/https?:\/\/\S+/g, (roh) => {
+    try {
+      return new URL(roh).host;
+    } catch {
+      return "(Link)";
+    }
+  });
   // Whitespace zusammenfassen
   return text
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+export const VORLESE_MAX_ZEICHEN = 6000;
+
+/** Kürzt am letzten Satzende vor dem Limit (Merkuly-Muster) – abgehackte Sätze klingen kaputt. */
+export function kuerzeAmSatzende(text: string, maxZeichen = VORLESE_MAX_ZEICHEN): string {
+  if (text.length <= maxZeichen) return text;
+  const ausschnitt = text.slice(0, maxZeichen);
+  const letzterPunkt = Math.max(
+    ausschnitt.lastIndexOf(". "),
+    ausschnitt.lastIndexOf("! "),
+    ausschnitt.lastIndexOf("? "),
+    ausschnitt.lastIndexOf(".\n"),
+  );
+  return letzterPunkt > maxZeichen / 2 ? ausschnitt.slice(0, letzterPunkt + 1) : ausschnitt;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markdownZuKlartext } from "./klartext";
+import { kuerzeAmSatzende, markdownZuKlartext } from "./klartext";
 
 describe("markdownZuKlartext", () => {
   it("entfernt Formatierung und behält den Sprechtext", () => {
@@ -37,5 +37,26 @@ describe("markdownZuKlartext", () => {
     expect(klartext).toContain("Alpha, 1");
     expect(klartext).not.toContain("|");
     expect(klartext).not.toContain("bild.png");
+  });
+});
+
+describe("kuerzeAmSatzende", () => {
+  it("kürzt am letzten Satzende und lässt kurze Texte unangetastet", () => {
+    expect(kuerzeAmSatzende("Kurzer Text.")).toBe("Kurzer Text.");
+    const saetze = "Erster Satz. Zweiter Satz. ".repeat(300);
+    const gekuerzt = kuerzeAmSatzende(saetze);
+    expect(gekuerzt.length).toBeLessThanOrEqual(6000);
+    expect(gekuerzt.endsWith(".")).toBe(true);
+  });
+
+  it("kürzt hart, wenn kein Satzende in der zweiten Hälfte liegt", () => {
+    const ohnePunkte = "x".repeat(9000);
+    expect(kuerzeAmSatzende(ohnePunkte)).toHaveLength(6000);
+  });
+
+  it("reduziert rohe URLs auf den Hostnamen", () => {
+    expect(markdownZuKlartext("Siehe https://example.org/pfad?x=1 dazu.")).toBe(
+      "Siehe example.org dazu.",
+    );
   });
 });

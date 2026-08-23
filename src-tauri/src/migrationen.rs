@@ -56,6 +56,14 @@ pub const MIGRATIONEN: &[Migration] = &[
         name: "0010_chunks-unique",
         sql: include_str!("../migrations/0010_chunks-unique.sql"),
     },
+    Migration {
+        name: "0011_voice",
+        sql: include_str!("../migrations/0011_voice.sql"),
+    },
+    Migration {
+        name: "0012_voice-seed",
+        sql: include_str!("../migrations/0012_voice-seed.sql"),
+    },
 ];
 
 /// Trennmarke von drizzle-kit zwischen den Anweisungen einer Migration.

@@ -78,6 +78,20 @@
       "when": 1787517953926,
       "tag": "0010_chunks-unique",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1787519100366,
+      "tag": "0011_voice",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1787519100367,
+      "tag": "0012_voice-seed",
+      "breakpoints": true
     }
   ]
 }

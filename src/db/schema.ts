@@ -237,3 +237,40 @@ export const jobs = sqliteTable(
 );
 
 export type JobRow = typeof jobs.$inferSelect;
+
+/** Stimmen fürs Vorlesen/Voicestudio (6.1/6.3): System-Stimmen + geklonte, Sample unter files/. */
+export const voices = sqliteTable(
+  "voices",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    /** azure-speech | elevenlabs | fishaudio */
+    provider: text("provider").notNull(),
+    /** Azure-Stimmname, ElevenLabs voice_id oder fish.audio Modell-Id. */
+    externeVoiceId: text("externe_voice_id").notNull(),
+    istSystem: integer("ist_system", { mode: "boolean" }).notNull().default(false),
+    /** Relativpfad des Klon-Samples unter files/ (für „Kopieren" zu anderem Anbieter). */
+    samplePfad: text("sample_pfad"),
+    erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("idx_voices_provider").on(t.provider, t.name)],
+);
+
+export type VoiceRow = typeof voices.$inferSelect;
+
+/** Hintergrundmusik je Stimme (6.4): Datei unter files/, Lautstärke, Startmodus. */
+export const soundtracks = sqliteTable("soundtracks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  voiceId: integer("voice_id")
+    .notNull()
+    .unique()
+    .references(() => voices.id, { onDelete: "cascade" }),
+  pfad: text("pfad").notNull(),
+  /** 0–100 Prozent. */
+  lautstaerke: integer("lautstaerke").notNull().default(30),
+  /** stimme | klick */
+  startModus: text("start_modus").notNull().default("stimme"),
+  erstelltAm: integer("erstellt_am", { mode: "timestamp_ms" }).notNull(),
+});
+
+export type SoundtrackRow = typeof soundtracks.$inferSelect;

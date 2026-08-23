@@ -41,6 +41,7 @@
     "drizzle-orm": "^0.45.2",
     "lucide-react": "^1.33.0",
     "mammoth": "^1.12.1",
+    "microsoft-cognitiveservices-speech-sdk": "^1.51.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.2.108",
     "radix-ui": "^1.6.7",
