@@ -25,7 +25,7 @@ DB-Fehler, Eigensupport (Hilfe) und Einführung (Onboarding + Schulung), Berecht
 | `04-umsetzungsplan.md` | Phasen, Meilensteine, Aufgaben mit Akzeptanzkriterien, Teststrategie, Risiken, Kickoff |
 | `05-einrichtung-und-apikeys.md` | Entwicklungsumgebung, API-Keys (welche, woher, wohin), Erststart-Assistent, optional Docker |
 | `06-claude-md-vorlage.md` | Vorlage für die `CLAUDE.md` des neuen Repos (Arbeitsregeln für unsere gemeinsamen Sessions) |
-| `adr/` | Architektur-Entscheidungen (ADR 0001–0009: Stack, Design-Tokens, App-Shell, SQLite, Keychain, Provider, Request-Log/Preise, Chat-Phase, Wissensbasis/RAG) |
+| `adr/` | Architektur-Entscheidungen (ADR 0001–0010: Stack, Design-Tokens, App-Shell, SQLite, Keychain, Provider, Request-Log/Preise, Chat-Phase, Wissensbasis/RAG, Werkzeuge) |
 
 ## Die wichtigsten Entscheidungen auf einen Blick (Vorschlag — du entscheidest beim Kickoff)
 
