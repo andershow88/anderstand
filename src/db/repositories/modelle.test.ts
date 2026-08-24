@@ -19,6 +19,27 @@ describe("ModelleRepository", () => {
     expect((await repo.liste()).map((m) => m.reihenfolge)).toEqual([0, 1, 2]);
   });
 
+  it("blockt Duplikate nur je Anbieter – gleicher Name bei anderem Anbieter ist erlaubt", async () => {
+    const eintrag = {
+      typ: "text",
+      provider: "openai",
+      technischerName: "gpt-5.5-2026-04-23",
+      anzeigename: "GPT-5.5",
+      aktiv: true,
+      websuche: true,
+      vision: false,
+      maxEingabebilder: 0,
+    };
+    await repo.anlegen(eintrag);
+    // Gleicher Anbieter + gleicher Name → verständliche Ablehnung
+    await expect(repo.anlegen(eintrag)).rejects.toThrow(/existiert bei diesem Anbieter bereits/);
+    // Gleicher Name bei Azure (z. B. für Chat statt Websuche) → erlaubt
+    await repo.anlegen({ ...eintrag, provider: "azure-openai", websuche: false });
+    const alle = await repo.liste();
+    expect(alle).toHaveLength(2);
+    expect(new Set(alle.map((m) => m.provider))).toEqual(new Set(["openai", "azure-openai"]));
+  });
+
   it("überspringt vorhandene Vorschläge (anlegenWennNeu)", async () => {
     const v = MODELL_VORSCHLAEGE.openai![0];
     expect(await repo.anlegenWennNeu(v)).toBe(true);

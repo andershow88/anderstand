@@ -78,6 +78,7 @@ export function Composer({
   const modelle = useAktiveTextmodelle();
   const standard = useStandardModell();
   const modell =
+    (modelle.data ?? []).find((m) => String(m.id) === standard.data) ??
     (modelle.data ?? []).find((m) => m.technischerName === standard.data) ??
     (modelle.data ?? [])[0];
   const websucheMoeglich = (modell?.websuche ?? false) && websucheErlaubt;

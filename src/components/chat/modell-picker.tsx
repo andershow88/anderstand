@@ -15,10 +15,14 @@ export function ModellPicker() {
   const standard = useStandardModell();
   const setzen = useStandardModellSetzen();
   const liste = modelle.data ?? [];
-  const wert =
-    standard.data && liste.some((m) => m.technischerName === standard.data)
-      ? standard.data
-      : (liste[0]?.technischerName ?? "");
+  // Auswahl über die ID – nur sie unterscheidet gleichnamige Modelle verschiedener Anbieter;
+  // Altwerte (technischer Name) werden einmalig auf die erste Übereinstimmung abgebildet
+  const wert = standard.data
+    ? (liste.find((m) => String(m.id) === standard.data) ??
+      liste.find((m) => m.technischerName === standard.data) ??
+      liste[0])
+    : liste[0];
+  const wertId = wert ? String(wert.id) : "";
 
   if (liste.length === 0) {
     return (
@@ -29,7 +33,7 @@ export function ModellPicker() {
   }
 
   return (
-    <Select value={wert} onValueChange={(v) => setzen.mutate(v)}>
+    <Select value={wertId} onValueChange={(v) => setzen.mutate(v)}>
       <SelectTrigger
         size="sm"
         aria-label="Modell wählen"
@@ -40,7 +44,7 @@ export function ModellPicker() {
       </SelectTrigger>
       <SelectContent>
         {liste.map((m) => (
-          <SelectItem key={m.id} value={m.technischerName}>
+          <SelectItem key={m.id} value={String(m.id)}>
             <span className="flex items-center gap-2">
               {m.anzeigename}
               <ProviderBadge providerId={m.provider} />

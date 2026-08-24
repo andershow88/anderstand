@@ -1,4 +1,5 @@
 // App-Service für die Modellverwaltung (1.3).
+import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { appDatenbank } from "./datenbank";
 import { appSettings } from "./datenbank";
@@ -33,6 +34,10 @@ export function useModellMutationen() {
     mutationFn: (eintrag: Omit<ModelEintrag, "id" | "reihenfolge">) =>
       modelleRepository().anlegen(eintrag),
     onSuccess: invalidieren,
+    onError: (fehler) =>
+      toast.error(
+        fehler instanceof Error ? fehler.message : "Modell konnte nicht angelegt werden.",
+      ),
   });
   const aktualisieren = useMutation({
     mutationFn: ({ id, ...aenderung }: { id: number } & Partial<Omit<ModelEintrag, "id">>) =>
@@ -63,8 +68,9 @@ export function useStandardModell() {
 export function useStandardModellSetzen() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (technischerName: string) =>
-      appSettings().set(STANDARD_MODELL_KEY, technischerName),
+    // Gespeichert wird die Modell-ID: nur sie unterscheidet gleichnamige Modelle
+    // verschiedener Anbieter (Altwerte mit technischem Namen werden weiter erkannt)
+    mutationFn: (modellId: string) => appSettings().set(STANDARD_MODELL_KEY, modellId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["settings", STANDARD_MODELL_KEY] }),
   });
 }

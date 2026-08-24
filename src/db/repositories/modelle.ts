@@ -18,6 +18,16 @@ export class ModelleRepository {
 
   async anlegen(eintrag: Omit<ModelEintrag, "id" | "reihenfolge">): Promise<number> {
     const alle = await this.liste();
+    // Duplikate nur innerhalb EINES Anbieters blocken – derselbe technische Name darf
+    // bei OpenAI UND Azure existieren (z. B. Chat dort, Websuche hier)
+    const doppelt = alle.some(
+      (m) => m.provider === eintrag.provider && m.technischerName === eintrag.technischerName,
+    );
+    if (doppelt) {
+      throw new Error(
+        `„${eintrag.technischerName}" existiert bei diesem Anbieter bereits – bei einem anderen Anbieter ist derselbe Name möglich.`,
+      );
+    }
     const reihenfolge = alle.length === 0 ? 0 : Math.max(...alle.map((m) => m.reihenfolge)) + 1;
     const ergebnis = await this.db
       .insert(models)

@@ -21,7 +21,11 @@ export async function aktivesModell(): Promise<{ technischerName: string; provid
   const aktive = await modelleRepository()
     .aktiveTextmodelle()
     .catch(() => []);
-  const treffer = aktive.find((m) => m.technischerName === gewaehlt) ?? aktive[0];
+  // Setting hält die Modell-ID; alte Installationen haben noch den technischen Namen
+  const treffer =
+    aktive.find((m) => String(m.id) === gewaehlt) ??
+    aktive.find((m) => m.technischerName === gewaehlt) ??
+    aktive[0];
   return treffer
     ? { technischerName: treffer.technischerName, provider: treffer.provider }
     : { technischerName: STANDARD_MODELL, provider: "openai" };
