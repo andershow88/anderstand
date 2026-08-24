@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "anderstand"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.23.1",

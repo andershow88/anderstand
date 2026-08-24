@@ -3,6 +3,15 @@
 Alle nennenswerten Änderungen an Anderstand. Das Format folgt
 [Keep a Changelog](https://keepachangelog.com/de/), die Versionierung SemVer.
 
+## [1.0.1] – 2026-08-24
+
+### Behoben
+
+- Modellverwaltung: Derselbe technische Modellname ist jetzt bei verschiedenen
+  Anbietern erlaubt (z. B. OpenAI mit Websuche und Azure OpenAI für den Chat).
+  Auswahl und Standardmodell laufen über die Modell-ID; Duplikate werden nur noch
+  innerhalb eines Anbieters mit verständlicher Meldung abgelehnt.
+
 ## [1.0.0] – 2026-08-23
 
 Erste vollständige Version – der lokale Nachfolger von Merkuly mit dem
